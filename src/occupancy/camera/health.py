@@ -111,6 +111,7 @@ class CameraHealth:
     shift_streak: int = 0
     last_shift: Shift | None = None
     last_shift_check: float | None = None
+    poll_s: float = 0.0              # інтервал опитування камери: рідке опитування не має виглядати як «офлайн»
 
     def on_failure(self, now: float, error: str) -> Verdict:
         self.started_at = self.started_at or now
@@ -151,7 +152,9 @@ class CameraHealth:
     def verdict(self, now: float) -> Verdict:
         c = self.cfg
         ref = self.last_ok_at if self.last_ok_at is not None else self.started_at
-        if ref is None or now - ref > c["offline_after_s"] or (self.last_ok_at is None and self.last_error):
+        # кадр береться раз на poll_s і може йти до fetch_timeout_s: поріг не менший за два пропущені опитування
+        offline_after = max(c["offline_after_s"], 2 * self.poll_s + c.get("fetch_timeout_s", 0))
+        if ref is None or now - ref > offline_after or (self.last_ok_at is None and self.last_error):
             # ще жодного кадру після старту і вже є помилка — одразу offline, не чекаємо таймауту
             return Verdict("offline", "no_frames", self.last_error or REASON_TEXT["no_frames"])
         if self.last_ok_at is None:

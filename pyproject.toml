@@ -12,7 +12,8 @@ dependencies = [
   "uvicorn[standard]",
   "psycopg[binary,pool]>=3.2",
   "cryptography",        # шифрування RTSP URL камер (Fernet)
-  "onnxruntime>=1.18",   # детектор авто (YOLOX в ONNX, CPU)
+  "onnxruntime>=1.18",   # детектор авто на CPU (YOLOX в ONNX)
+  "openvino>=2024.4",    # детектор авто на відеокарті Intel (GPU)
 ]
 
 [project.optional-dependencies]

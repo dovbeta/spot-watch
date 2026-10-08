@@ -32,7 +32,8 @@ detector:                        # YOLOX-s (Apache-2.0), ONNX Runtime на CPU; 
   model: /models/yolox_s.onnx    # або DETECTOR_MODEL
   conf: 0.3                      # мінімальна впевненість детекції авто
   iou: 0.5                       # NMS
-  threads: 4                     # потоків ONNX Runtime (0 — усі ядра); інференс камер іде по черзі
+  device: auto                   # auto — відеокарта Intel (OpenVINO), якщо є, інакше CPU; GPU | CPU — примусово
+  threads: 4                     # потоків ONNX Runtime на CPU (0 — усі ядра); інференс камер іде по черзі
 
 evidence:                        # докази по зонах однієї камери (ARCHITECTURE.md §4.3)
   detect_interval_s: 15          # детекція авто на камері не частіше (кадр для здоров'я камери — частіше, poll)

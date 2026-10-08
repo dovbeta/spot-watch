@@ -1,4 +1,4 @@
-"""Детектор авто: YOLOX (Apache-2.0) в ONNX Runtime на CPU, без torch.
+"""Детектор авто: YOLOX (Apache-2.0), без torch. На відеокарті Intel — OpenVINO (GPU), інакше ONNX Runtime на CPU.
 
 Модель — офіційний yolox_s.onnx з релізу YOLOX 0.1.1rc0 (COCO, вхід 640×640, без нормалізації),
 див. scripts/fetch_model.py. Детекція — лише на ROI (прямокутник навколо всіх зон камери + поле),
@@ -6,12 +6,15 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 # COCO: car, motorcycle, bus, truck
 VEHICLE_CLASSES = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
@@ -69,15 +72,62 @@ def tiles(x0: int, y0: int, x1: int, y1: int, size: int, overlap: float = 0.2) -
     return out
 
 
-class YoloxDetector:
-    def __init__(self, model_path: str | Path, conf: float = 0.3, iou: float = 0.5, threads: int = 0):
+class _OrtCpu:
+    """ONNX Runtime на CPU."""
+    device = "CPU"
+
+    def __init__(self, model_path: str, threads: int):
         import onnxruntime as ort  # імпорт тут: API (і тести без моделі) onnxruntime не потребують
         opts = ort.SessionOptions()
         if threads:
             opts.intra_op_num_threads = threads
-        self.session = ort.InferenceSession(str(model_path), opts, providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(model_path, opts, providers=["CPUExecutionProvider"])
         self.input = self.session.get_inputs()[0].name
         self.size = int(self.session.get_inputs()[0].shape[2])
+
+    def run(self, blob: np.ndarray) -> np.ndarray:
+        return self.session.run(None, {self.input: blob})[0]
+
+
+class _OpenVinoGpu:
+    """OpenVINO на вбудованій відеокарті Intel. Тиха черга (GPU_QUEUE_THROTTLE=LOW): CPU не крутиться в очікуванні
+    GPU — на i5-10310U ~5 мс CPU на прохід замість ~50 (і ~800 мс, якби інференс ішов на CPU)."""
+    device = "GPU"
+
+    def __init__(self, model_path: str):
+        import openvino as ov
+        core = ov.Core()
+        if not any(d.startswith("GPU") for d in core.available_devices):  # GPU або GPU.0, GPU.1…
+            raise RuntimeError("OpenVINO не бачить GPU (немає /dev/dri/renderD128 або рантайму Intel OpenCL)")
+        self.model = core.compile_model(model_path, "GPU", {"PERFORMANCE_HINT": "LATENCY",
+                                                            "GPU_QUEUE_THROTTLE": "LOW"})
+        self.request = self.model.create_infer_request()
+        self.size = int(self.model.input(0).get_partial_shape()[2].get_length())
+        self.name = core.get_property("GPU", "FULL_DEVICE_NAME")
+
+    def run(self, blob: np.ndarray) -> np.ndarray:
+        return self.request.infer({0: blob})[self.model.output(0)]
+
+
+def make_backend(model_path: str, device: str = "auto", threads: int = 0):
+    """device: auto — GPU, якщо доступний, інакше CPU; GPU — лише GPU (помилка, якщо немає); CPU — лише CPU."""
+    device = (device or "auto").upper()
+    if device in ("AUTO", "GPU"):
+        try:
+            return _OpenVinoGpu(model_path)
+        except Exception as e:  # noqa: BLE001 — будь-яка причина (немає пакета, пристрою, драйвера) = CPU
+            if device == "GPU":
+                raise
+            log.info("detector: GPU unavailable (%s), using CPU", str(e).splitlines()[0][:160])
+    return _OrtCpu(model_path, threads)
+
+
+class YoloxDetector:
+    def __init__(self, model_path: str | Path, conf: float = 0.3, iou: float = 0.5, threads: int = 0,
+                 device: str = "auto"):
+        self.backend = make_backend(str(model_path), device, threads)
+        self.device = self.backend.device
+        self.size = self.backend.size
         self.conf, self.iou = conf, iou
         self._grid, self._stride = self._grids(self.size)
         self._lock = threading.Lock()  # один інференс за раз: усі ядра віддаємо одному кадру
@@ -100,7 +150,7 @@ class YoloxDetector:
         padded[:int(h * r), :int(w * r)] = cv2.resize(img, (int(w * r), int(h * r)), interpolation=cv2.INTER_LINEAR)
         blob = padded.transpose(2, 0, 1)[None].astype(np.float32)
         with self._lock:
-            out = self.session.run(None, {self.input: blob})[0][0]
+            out = self.backend.run(blob)[0]
         xy = (out[:, :2] + self._grid) * self._stride
         wh = np.exp(np.clip(out[:, 2:4], None, 10)) * self._stride
         cls_ids = np.array(sorted(VEHICLE_CLASSES))

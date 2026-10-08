@@ -53,6 +53,12 @@ services:
     restart: unless-stopped
     # детекція авто — найважча частина; на спільному з ANPR сервері обмежуємо її, щоб номери мали пріоритет
     cpus: ${WORKER_CPUS:-2}
+    # відеокарта Intel для детекції (OpenVINO). Де її немає (Windows/podman), у .env: GPU_RENDER_NODE=/dev/null —
+    # контейнер створиться, а детектор сам перейде на CPU.
+    devices:
+      - ${GPU_RENDER_NODE:-/dev/dri/renderD128}:/dev/dri/renderD128
+    group_add:
+      - "${RENDER_GID:-991}"     # група render хоста (getent group render)
     depends_on:
       postgres: { condition: service_healthy }
       go2rtc: { condition: service_started }

@@ -98,7 +98,12 @@ python scripts/fetch_model.py      # -> models/yolox_s.onnx; у контейне
   footprint і зони, зафарбовані за p̂. Найшвидший спосіб перевірити, чи правильно намальовано зону.
 - Таблиці: `spot_state_current` (стан і докази, оновлюється раз на 2 с), `spot_state_interval` (історія — основа
   статистики), `NOTIFY spots_changed` при зміні стану. Що воркер бачив на останньому кадрі — `data/frames/cam_<id>.det.json`.
-- Швидкодія (i9-14900HX, 4 потоки ONNX Runtime): ~70 мс на кадр 1280×720, ~150 мс на 1920×1080.
+- **Детекція на відеокарті Intel (OpenVINO).** `detector.device: auto`: якщо в контейнері є `/dev/dri/renderD128`
+  (compose прокидає його воркеру) і рантайм Intel OpenCL (є в образі на Ubuntu 24.04), YOLOX рахує GPU, інакше —
+  ONNX Runtime на CPU. Пристрій видно в пульсі воркера (`yolox_s-…@GPU`). На прод-сервері (i5-10310U, UHD
+  Graphics): ~80 мс на прохід і ~5 мс CPU (на CPU було б ~800 мс CPU). Без відеокарти (Windows/podman) у `.env`:
+  `GPU_RENDER_NODE=/dev/null`.
+- Швидкодія на CPU (i9-14900HX, 4 потоки ONNX Runtime): ~70 мс на кадр 1280×720, ~150 мс на 1920×1080.
 
 ## Статистика
 

@@ -17,6 +17,8 @@ def load_config(path: str | None = None) -> dict:
             cfg[key] = os.environ[env]
     if os.environ.get("DETECTOR_MODEL"):
         cfg.setdefault("detector", {})["model"] = os.environ["DETECTOR_MODEL"]
+    if os.environ.get("DETECTOR_DEVICE"):
+        cfg.setdefault("detector", {})["device"] = os.environ["DETECTOR_DEVICE"]
     if os.environ.get("DETECTOR_THREADS"):
         cfg.setdefault("detector", {})["threads"] = int(os.environ["DETECTOR_THREADS"])
     return cfg

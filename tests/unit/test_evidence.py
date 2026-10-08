@@ -116,3 +116,26 @@ def test_parked_car_missed_for_a_few_frames_is_still_parked():
     parked = box(100, 100, 200, 200)
     history = [[parked], [], [], []]                         # детектор пропустив авто на трьох кадрах
     assert stationary([parked], history[-CFG["moving_history"]:], W, H, CFG["moving_frac"]) == [parked]
+
+
+
+def test_backend_choice_falls_back_to_cpu(monkeypatch):
+    import occupancy.detect as d
+
+    class NoGpu:
+        def __init__(self, path):
+            raise RuntimeError("OpenVINO не бачить GPU")
+
+    class Cpu:
+        device = "CPU"
+
+        def __init__(self, path, threads):
+            self.threads = threads
+    monkeypatch.setattr(d, "_OpenVinoGpu", NoGpu)
+    monkeypatch.setattr(d, "_OrtCpu", Cpu)
+    assert d.make_backend("m.onnx", "auto", 2).device == "CPU"     # немає GPU — тихо на CPU
+    assert d.make_backend("m.onnx", "CPU", 2).threads == 2
+    with pytest.raises(RuntimeError):
+        d.make_backend("m.onnx", "GPU")                             # явний GPU — без підміни
+    monkeypatch.setattr(d, "_OpenVinoGpu", lambda path: type("G", (), {"device": "GPU"})())
+    assert d.make_backend("m.onnx", "auto").device == "GPU"

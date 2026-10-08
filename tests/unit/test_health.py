@@ -98,3 +98,14 @@ def test_displacement_needs_confirmation():
     assert h.verdict(600).status == "displaced"
     h.reset_reference()
     assert h.verdict(600).status == "online"
+
+
+
+def test_slow_polling_is_not_offline():
+    from occupancy.camera.health import CameraHealth
+    h = CameraHealth(CFG, poll_s=10)
+    img = np.random.default_rng(1).integers(0, 255, (90, 160, 3), dtype=np.uint8)
+    h.on_frame(0, img)
+    assert h.verdict(15).status == "online"            # кадр раз на 10 с: 15 с без кадру — ще норма
+    assert h.verdict(2 * 10 + CFG["fetch_timeout_s"] + 1).status == "offline"
+    assert CameraHealth(CFG).verdict(0) and CameraHealth(CFG, poll_s=3).poll_s == 3

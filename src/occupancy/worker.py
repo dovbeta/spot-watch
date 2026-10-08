@@ -74,7 +74,7 @@ class CameraLoop(threading.Thread):
         self.url = url
         self.poll_s = float(cam["poll_interval_s"])
         self.repo, self.go2rtc, self.frames, self.cfg = repo, go2rtc, frames, cfg
-        self.health = CameraHealth(cfg)
+        self.health = CameraHealth(cfg, poll_s=self.poll_s)
         self.on_missing_stream = on_missing_stream or (lambda: None)
         self._halt = threading.Event()
         self._reference: np.ndarray | None = None
@@ -98,9 +98,10 @@ class CameraLoop(threading.Thread):
 
     def update(self, cam: dict, url: str) -> None:
         self.poll_s = float(cam["poll_interval_s"])
+        self.health.poll_s = self.poll_s
         if url != self.url:  # нова адреса = нова камера з погляду здоров'я
             self.url = url
-            self.health = CameraHealth(self.cfg)
+            self.health = CameraHealth(self.cfg, poll_s=self.poll_s)
             self._diag = self._diag_at = None
             self._history = []
         if cam.get("reference_reset"):
@@ -289,8 +290,10 @@ class Worker:
             log.error("detector model not found (%s): cars are not detected, spots stay unknown. "
                       "Run scripts/fetch_model.py", path)
             return None
-        det = YoloxDetector(path, conf=dcfg["conf"], iou=dcfg["iou"], threads=dcfg.get("threads", 0))
-        log.info("detector %s loaded (input %d, conf %.2f)", MODEL_VERSION, det.size, det.conf)
+        det = YoloxDetector(path, conf=dcfg["conf"], iou=dcfg["iou"], threads=dcfg.get("threads", 0),
+                            device=dcfg.get("device", "auto"))
+        log.info("detector %s loaded on %s (input %d, conf %.2f)", MODEL_VERSION,
+                 getattr(det.backend, "name", det.device), det.size, det.conf)
         return det
 
     def load_zones(self) -> None:
@@ -341,7 +344,7 @@ class Worker:
     def heartbeat(self) -> None:
         self.repo.worker_heartbeat(self.name, os.getpid(), __version__, {
             "cameras": sorted(self.loops), "go2rtc_error": self._go2rtc_error,
-            "detector": MODEL_VERSION if self.detector else None})
+            "detector": f"{MODEL_VERSION}@{self.detector.device}" if self.detector else None})
 
     def run(self) -> None:
         listen = psycopg.connect(self.repo.dsn, autocommit=True)
