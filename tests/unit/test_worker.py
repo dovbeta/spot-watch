@@ -123,7 +123,7 @@ def detecting_loop(tmp_path, dets, zones):
     obs = Observations()
     loop = CameraLoop({"id": 3, "poll_interval_s": 3}, URL, FakeRepo(), FakeGo2rtc(), FrameStore(tmp_path), CFG,
                       detector=FakeDetector(dets), zones_fn=lambda cid: zones, observations=obs,
-                      ecfg=FULL["evidence"])
+                      ecfg={**FULL["evidence"], "detect_interval_s": 0})
     loop.go2rtc.ok = True
     return loop, obs
 
@@ -187,3 +187,21 @@ def test_tracker_fuses_and_records_transitions():
     assert by[12]["coverage"] == 0                                    # місце без зон
     t.set_zones({})                                                   # розмітку видалили
     assert obs.get(1, 1020) is None
+
+
+def test_detection_runs_less_often_than_polling(tmp_path, monkeypatch):
+    zones = [Zone(1, 11, [[0, 0], [1, 0], [1, 1], [0, 1]])]
+    loop, obs = detecting_loop(tmp_path, [], zones)
+    loop.ecfg = {**loop.ecfg, "detect_interval_s": 15}
+    t = [100.0]
+    monkeypatch.setattr("occupancy.worker.time.monotonic", lambda: t[0])
+    for _ in range(5):                       # 5 кадрів за 12 с — одна детекція
+        loop.tick()
+        t[0] += 3
+    assert len(loop.detector.rois) == 1
+    t[0] += 3
+    loop.tick()
+    assert len(loop.detector.rois) == 2
+    loop.go2rtc.ok = False                   # збій камери — одразу quality 0, не чекаючи наступної детекції
+    loop.tick()
+    assert obs.get(1, 0).quality == 0

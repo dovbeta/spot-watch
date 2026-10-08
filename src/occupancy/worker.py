@@ -86,6 +86,7 @@ class CameraLoop(threading.Thread):
         self.detector, self.zones_fn, self.observations, self.ecfg = detector, zones_fn, observations, ecfg
         self.smoother = ZoneSmoother(ecfg["ema_alpha"]) if ecfg else None
         self._history: list[list] = []        # детекції кількох попередніх кадрів (фільтр рухомих авто)
+        self._next_detect = 0.0               # детекція рідша за опитування: кадр — для здоров'я камери
 
     @property
     def effective_poll_s(self) -> float:
@@ -160,8 +161,14 @@ class CameraLoop(threading.Thread):
             for z in zones:
                 self.observations.put(self.cam_id, z, p_hat.get(z.zone_id, 0.5), 0.0, t)
             return
-        h, w = img.shape[:2]
         c = self.ecfg
+        # Кадр береться часто (здоров'я камери, мініатюри), а детекція — раз на detect_interval_s: зайнятість
+        # змінюється повільно, а процесор спільний з ANPR. Між детекціями спостереження зон просто старіють.
+        now_m = time.monotonic()
+        if now_m < self._next_detect:
+            return
+        self._next_detect = now_m + c.get("detect_interval_s", 0)
+        h, w = img.shape[:2]
         dets = self.detector.detect(img, roi(zones, w, h, c["roi_margin"]))
         still = stationary(dets, self._history, w, h, c["moving_frac"])
         self._history = (self._history + [dets])[-c["moving_history"]:]

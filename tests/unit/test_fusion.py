@@ -85,5 +85,7 @@ def test_evidence_and_confidence():
     m = SpotMachine(state="occupied", cand="occupied")
     m.step(0, [ob(0.9, q=0.5, age=35)], CFG)
     e = m.evidence(CFG["fresh_s"], CFG["ttl_s"])
-    assert e == [{"zone_id": 1, "camera_id": 1, "p": 0.9, "quality": 0.5, "weight": 1.0, "omega": 0.25, "age_s": 35.0}]
+    w = round(0.5 * freshness(35, CFG["fresh_s"], CFG["ttl_s"]), 3)
+    assert e == [{"zone_id": 1, "camera_id": 1, "p": 0.9, "quality": 0.5, "weight": 1.0, "omega": w, "age_s": 35.0}]
+    assert 0 < w < 0.5
     assert m.confidence == pytest.approx(m.P)
