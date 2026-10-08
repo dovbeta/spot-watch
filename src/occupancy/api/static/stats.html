@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Статистика паркінгу</title>
+<script src="/assets/auth.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  /* ролі графіків: категоріальні слоти 1–2 (будні / вихідні), сітка, послідовна шкала теплокарти */
+  :root { --s1:#2a78d6; --s2:#eb6834; --grid:#e1e0d9; --axis:#c3c2b7; --tick:#898781;
+          --q0:#cde2fb; --q1:#9ec5f4; --q2:#6da7ec; --q3:#3987e5; --q4:#256abf; --q5:#184f95; --q6:#0d366b;
+          --st-free:#3ccf78; --st-occ:#7f2a2a; --st-unk:#c9ced6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --s1:#3987e5; --s2:#d95926; --grid:#2c2c2a; --axis:#383835; --tick:#898781;
+            --q0:#104281; --q1:#184f95; --q2:#256abf; --q3:#2a78d6; --q4:#5598e7; --q5:#86b6ef; --q6:#b7d3f6;
+            --st-unk:#3a4049; }
+  }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+  .chips { display:flex; gap:4px; flex-wrap:wrap; }
+  .chips button { border-radius:99px; }
+  .chips button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .range { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .range input { width:auto; }
+  .stat .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .grid2 { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:1100px) { .grid2 { grid-template-columns:1fr 1fr; } }
+  .grid2 .card { margin:0; }
+  .chart { position:relative; width:100%; }
+  .chart svg { display:block; width:100%; overflow:visible; }
+  .chart text { font:11px system-ui, sans-serif; fill:var(--tick); font-variant-numeric:tabular-nums; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; color:var(--muted); margin:0 0 8px; }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:3px; margin-right:6px; }
+  .legend i.sq { width:12px; height:12px; vertical-align:-2px; border-radius:3px; }
+  .tip { position:fixed; z-index:50; pointer-events:none; background:var(--card); color:var(--fg); border:1px solid var(--line);
+         border-radius:8px; padding:7px 9px; font-size:12.5px; box-shadow:0 4px 14px rgba(0,0,0,.12); white-space:nowrap; }
+  .tip b { font-weight:600; }
+  .tip .row { display:flex; gap:8px; align-items:center; }
+  .tip i { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  .empty { color:var(--muted); font-size:13px; padding:28px 0; text-align:center; }
+  .ramp { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); margin-top:8px; }
+  .ramp span.bar { display:flex; height:10px; width:160px; border-radius:3px; overflow:hidden; }
+  .ramp span.bar i { flex:1; }
+  table.spots th { cursor:pointer; user-select:none; }
+  table.spots th[aria-sort]::after { content:" ↓"; } table.spots th[aria-sort="ascending"]::after { content:" ↑"; }
+  table.spots tbody tr { cursor:pointer; }
+  table.spots tbody tr:hover { background:var(--chip); }
+  table.spots tbody tr.sel { background:color-mix(in srgb, var(--accent) 12%, var(--card)); }
+  .share { display:flex; align-items:center; gap:8px; min-width:120px; }
+  .share .b { flex:1; height:6px; background:var(--chip); border-radius:3px; overflow:hidden; min-width:50px; }
+  .share .b span { display:block; height:100%; background:var(--s1); border-radius:0 3px 3px 0; }
+  .num { font-variant-numeric:tabular-nums; }
+  .tl { margin-top:12px; }
+  .tl .day { display:grid; grid-template-columns:62px 1fr; gap:8px; align-items:center; margin:3px 0; font-size:12px; color:var(--muted); }
+  .tl .strip { position:relative; height:14px; background:var(--chip); border-radius:3px; overflow:hidden; }
+  .tl .strip span { position:absolute; top:0; bottom:0; }
+  .tl .hours { display:grid; grid-template-columns:62px 1fr; gap:8px; font-size:11px; color:var(--muted); }
+  .tl .hours div { display:flex; justify-content:space-between; }
+  details.tbl summary { cursor:pointer; font-size:12.5px; color:var(--muted); margin-top:8px; }
+  details.tbl table { font-size:12.5px; margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📊 Статистика</h1>
+</header>
+<div class="wrap">
+  <div class="filters">
+    <div class="chips" id="presets" role="group" aria-label="Період">
+      <button data-days="1">Сьогодні</button>
+      <button data-days="7">7 днів</button>
+      <button data-days="30">30 днів</button>
+      <button data-days="90">90 днів</button>
+    </div>
+    <div class="range">
+      <input type="date" id="from" aria-label="Від"> — <input type="date" id="to" aria-label="До">
+    </div>
+    <span class="sp"></span>
+    <a class="btn" id="csv" href="#" download>⬇ CSV по годинах</a>
+  </div>
+  <div class="banner warn" id="note" hidden></div>
+
+  <div class="cards">
+    <div class="card stat"><div class="v" id="kOcc">—</div><div class="l">середня заповненість</div><div class="sub" id="kOccS"></div></div>
+    <div class="card stat"><div class="v" id="kPeak">—</div><div class="l">пік</div><div class="sub" id="kPeakS"></div></div>
+    <div class="card stat"><div class="v" id="kQuiet">—</div><div class="l">найвільніша година</div><div class="sub" id="kQuietS"></div></div>
+    <div class="card stat"><div class="v" id="kFree">—</div><div class="l">вільних місць у середньому</div><div class="sub" id="kFreeS"></div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Заповненість по годинах доби</h2>
+      <div class="legend"><span><i style="background:var(--s1)"></i>будні</span><span><i style="background:var(--s2)"></i>вихідні</span></div>
+      <div class="chart" id="hourly"></div>
+      <details class="tbl"><summary>Таблиця</summary><div class="scroll" id="hourlyTbl"></div></details>
+    </div>
+    <div class="card">
+      <h2>По днях</h2>
+      <div class="legend"><span><i class="sq" style="background:var(--s1)"></i>середня за день</span>
+        <span><i class="sq" style="background:var(--fg);border-radius:50%;width:9px;height:9px"></i>пік дня</span></div>
+      <div class="chart" id="daily"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>Коли є вільні місця: день тижня × година</h2>
+    <div class="chart" id="heat"></div>
+    <div class="ramp" id="ramp"></div>
+  </div>
+
+  <div class="card">
+    <h2>Місця</h2>
+    <p class="hint" style="margin:0 0 8px">Частка зайнятості — від часу, коли стан місця був відомий. Заїзд — перехід «вільне → зайняте».
+      Натисніть рядок, щоб побачити історію місця.</p>
+    <div class="scroll">
+      <table class="spots" id="spots">
+        <thead><tr>
+          <th data-k="sort">Місце</th><th data-k="occupied_share">Зайняте</th><th data-k="arrivals">Заїздів</th>
+          <th data-k="stay_avg_min">Сер. стоянка</th><th data-k="known_share">Є дані</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="tl" id="timeline" hidden></div>
+  </div>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DOW = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
+const pct = v => v == null ? '—' : Math.round(v * 100) + ' %';
+const hh = h => String(h).padStart(2, '0') + ':00';
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmtDay = s => new Date(s + 'T12:00').toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short' });
+const NS = 'http://www.w3.org/2000/svg';
+let stats = null, spotRows = [], sortKey = 'sort', sortAsc = true, selSpot = null;
+
+function svgEl(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------- підказка ----------
+const tip = $('tip');
+function showTip(html, x, y) {
+  tip.innerHTML = html;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  let left = x + 14, top = y + 14;
+  if (left + r.width > innerWidth - 8) left = x - r.width - 14;
+  if (top + r.height > innerHeight - 8) top = y - r.height - 14;
+  tip.style.left = Math.max(8, left) + 'px'; tip.style.top = Math.max(8, top) + 'px';
+}
+const hideTip = () => { tip.hidden = true; };
+
+// ---------- графік по годинах: дві лінії, перехрестя з підказкою ----------
+function drawHourly() {
+  const box = $('hourly');
+  const series = [['weekday', 'будні', 'var(--s1)'], ['weekend', 'вихідні', 'var(--s2)']];
+  const rows = stats.hourly;
+  if (!rows.some(r => r.weekday != null || r.weekend != null)) { box.innerHTML = '<div class="empty">Даних за період ще немає</div>'; return; }
+  const W = box.clientWidth || 600, H = 220, m = { l: 36, r: 10, t: 10, b: 24 };
+  const x = h => m.l + (W - m.l - m.r) * h / 23, y = v => m.t + (H - m.t - m.b) * (1 - v);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img',
+                             'aria-label': 'Середня заповненість по годинах доби, будні та вихідні' });
+  for (const v of [0, .25, .5, .75, 1]) {
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v ? 'var(--grid)' : 'var(--axis)' }, svg);
+    svgEl('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg).textContent = Math.round(v * 100) + '%';
+  }
+  for (let h = 0; h < 24; h += 3) svgEl('text', { x: x(h), y: H - 6, 'text-anchor': 'middle' }, svg).textContent = hh(h);
+  for (const [k, , color] of series) {
+    let d = '', pen = false;
+    rows.forEach(r => {
+      if (r[k] == null) { pen = false; return; }
+      d += (pen ? 'L' : 'M') + x(r.hour).toFixed(1) + ',' + y(r[k]).toFixed(1);
+      pen = true;
+    });
+    if (d) svgEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    // окремі години без сусідів — точка, щоб не зникли
+    rows.forEach((r, i) => {
+      if (r[k] != null && rows[i - 1]?.[k] == null && rows[i + 1]?.[k] == null)
+        svgEl('circle', { cx: x(r.hour), cy: y(r[k]), r: 4, fill: color, stroke: 'var(--card)', 'stroke-width': 2 }, svg);
+    });
+  }
+  const cross = svgEl('line', { y1: m.t, y2: H - m.b, stroke: 'var(--axis)', visibility: 'hidden' }, svg);
+  const dots = series.map(([, , c]) => svgEl('circle', { r: 4, fill: c, stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden' }, svg));
+  const hit = svgEl('rect', { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: 'transparent' }, svg);
+  hit.addEventListener('pointermove', e => {
+    const r = svg.getBoundingClientRect();
+    const h = Math.max(0, Math.min(23, Math.round(((e.clientX - r.left) * W / r.width - m.l) / (W - m.l - m.r) * 23)));
+    const row = rows[h];
+    cross.setAttribute('x1', x(h)); cross.setAttribute('x2', x(h)); cross.setAttribute('visibility', 'visible');
+    series.forEach(([k], i) => {
+      const on = row[k] != null;
+      dots[i].setAttribute('visibility', on ? 'visible' : 'hidden');
+      if (on) { dots[i].setAttribute('cx', x(h)); dots[i].setAttribute('cy', y(row[k])); }
+    });
+    showTip(`<b>${hh(h)}–${hh((h + 1) % 24)}</b>` + series.map(([k, name, c]) =>
+      `<div class="row"><i style="background:${c}"></i>${name}: <b>${pct(row[k])}</b></div>`).join('') +
+      (row.free_avg != null ? `<div class="hint">вільних у середньому: ${row.free_avg}</div>` : ''), e.clientX, e.clientY);
+  });
+  hit.addEventListener('pointerleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
+  box.replaceChildren(svg);
+  $('hourlyTbl').innerHTML = '<table><thead><tr><th>Година</th><th>Будні</th><th>Вихідні</th><th>Вільних (сер.)</th><th>Покриття</th></tr></thead><tbody>' +
+    rows.filter(r => r.samples).map(r => `<tr><td>${hh(r.hour)}</td><td class="num">${pct(r.weekday)}</td><td class="num">${pct(r.weekend)}</td>` +
+      `<td class="num">${r.free_avg ?? '—'}</td><td class="num">${pct(r.coverage)}</td></tr>`).join('') + '</tbody></table>';
+}
+
+// ---------- по днях: стовпчик середньої + точка піку ----------
+function drawDaily() {
+  const box = $('daily');
+  if (!stats.daily.length) { box.innerHTML = '<div class="empty">Даних за період ще немає</div>'; return; }
+  // усі дні періоду, і порожні теж: інакше не видно, коли даних не було
+  const byDay = new Map(stats.daily.map(d => [d.day, d])), rows = [];
+  for (let t = new Date(stats.from + 'T12:00'); iso(t) <= stats.to; t.setDate(t.getDate() + 1))
+    rows.push(byDay.get(iso(t)) || { day: iso(t), occupancy: null, peak: null, free_min: null, coverage: null });
+  const W = box.clientWidth || 600, H = 220, m = { l: 36, r: 10, t: 10, b: 24 };
+  const n = rows.length, band = (W - m.l - m.r) / n, bw = Math.max(3, Math.min(24, band * 0.6));
+  const y = v => m.t + (H - m.t - m.b) * (1 - v);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Середня і пікова заповненість по днях' });
+  for (const v of [0, .25, .5, .75, 1]) {
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v ? 'var(--grid)' : 'var(--axis)' }, svg);
+    svgEl('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg).textContent = Math.round(v * 100) + '%';
+  }
+  const every = Math.ceil(n / Math.max(1, Math.floor((W - m.l) / 56)));
+  rows.forEach((r, i) => {
+    const cx = m.l + band * (i + 0.5);
+    if (r.occupancy != null) {
+      const top = y(r.occupancy), h = y(0) - top, rr = Math.min(4, bw / 2, h);
+      // заокруглений лише кінець з даними, біля базової лінії — прямо
+      svgEl('path', { d: `M${cx - bw / 2},${y(0)}V${top + rr}Q${cx - bw / 2},${top} ${cx - bw / 2 + rr},${top}` +
+                          `H${cx + bw / 2 - rr}Q${cx + bw / 2},${top} ${cx + bw / 2},${top + rr}V${y(0)}Z`, fill: 'var(--s1)' }, svg);
+    }
+    if (r.peak != null) svgEl('circle', { cx, cy: y(r.peak), r: 4, fill: 'var(--fg)', stroke: 'var(--card)', 'stroke-width': 2 }, svg);
+    if (i % every === 0) svgEl('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, svg).textContent =
+      new Date(r.day + 'T12:00').toLocaleDateString('uk-UA', { day: 'numeric', month: 'numeric' });
+    const hit = svgEl('rect', { x: cx - band / 2, y: 0, width: band, height: H, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', e => showTip(`<b>${fmtDay(r.day)}</b><div>середня: <b>${pct(r.occupancy)}</b></div>` +
+      `<div>пік: <b>${pct(r.peak)}</b></div><div>найменше вільних: ${r.free_min ?? '—'}</div>` +
+      `<div class="hint">дані по ${pct(r.coverage)} місць</div>`, e.clientX, e.clientY));
+    hit.addEventListener('pointerleave', hideTip);
+  });
+  box.replaceChildren(svg);
+}
+
+// ---------- теплокарта день тижня × година ----------
+const STEPS = 7;
+const stepOf = v => Math.min(STEPS - 1, Math.floor(v * STEPS));
+function drawHeat() {
+  const box = $('heat'), cells = stats.heatmap;
+  if (!cells.length) { box.innerHTML = '<div class="empty">Даних за період ще немає</div>'; $('ramp').innerHTML = ''; return; }
+  const by = new Map(cells.map(c => [c.dow * 100 + c.hour, c]));
+  const W = box.clientWidth || 600, m = { l: 28, t: 4, b: 20 };
+  const cw = (W - m.l) / 24, ch = Math.max(14, Math.min(26, cw)), H = m.t + ch * 7 + m.b;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Заповненість за днем тижня та годиною' });
+  for (let d = 1; d <= 7; d++) {
+    svgEl('text', { x: m.l - 6, y: m.t + ch * (d - 0.5) + 4, 'text-anchor': 'end' }, svg).textContent = DOW[d - 1];
+    for (let h = 0; h < 24; h++) {
+      const c = by.get(d * 100 + h);
+      const r = svgEl('rect', { x: m.l + cw * h + 1, y: m.t + ch * (d - 1) + 1, width: Math.max(1, cw - 2), height: ch - 2, rx: 2,
+                                fill: c && c.occupancy != null ? `var(--q${stepOf(c.occupancy)})` : 'var(--chip)' }, svg);
+      r.addEventListener('pointermove', e => showTip(`<b>${DOW[d - 1]}, ${hh(h)}–${hh((h + 1) % 24)}</b>` +
+        (c && c.occupancy != null ? `<div>заповненість: <b>${pct(c.occupancy)}</b></div><div>вільних у середньому: ${c.free_avg}</div>`
+                                  : '<div class="hint">немає даних</div>'), e.clientX, e.clientY));
+      r.addEventListener('pointerleave', hideTip);
+    }
+  }
+  for (let h = 0; h < 24; h += 3) svgEl('text', { x: m.l + cw * (h + 0.5), y: H - 5, 'text-anchor': 'middle' }, svg).textContent = hh(h);
+  box.replaceChildren(svg);
+  $('ramp').innerHTML = '0 %<span class="bar">' + Array.from({ length: STEPS }, (_, i) => `<i style="background:var(--q${i})"></i>`).join('') +
+    '</span>100 % заповненості · <i style="display:inline-block;width:12px;height:12px;border-radius:2px;background:var(--chip)"></i> немає даних';
+}
+
+// ---------- таблиця місць і таймлайн ----------
+function drawSpots() {
+  const rows = spotRows.slice().sort((a, b) => {
+    const av = sortKey === 'sort' ? a.order : a[sortKey], bv = sortKey === 'sort' ? b.order : b[sortKey];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    return (av < bv ? -1 : av > bv ? 1 : 0) * (sortAsc ? 1 : -1);
+  });
+  document.querySelectorAll('#spots th').forEach(th => {
+    if (th.dataset.k === sortKey) th.setAttribute('aria-sort', sortAsc ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  });
+  $('spots').tBodies[0].innerHTML = rows.map(s => `<tr data-id="${s.id}" class="${s.id === selSpot ? 'sel' : ''}">
+    <td><b>${s.number}</b></td>
+    <td><div class="share"><span class="num">${pct(s.occupied_share)}</span><span class="b"><span style="width:${(s.occupied_share || 0) * 100}%"></span></span></div></td>
+    <td class="num">${s.arrivals}</td>
+    <td class="num">${s.stay_avg_min == null ? '—' : s.stay_avg_min < 90 ? Math.round(s.stay_avg_min) + ' хв' : (s.stay_avg_min / 60).toFixed(1) + ' год'}</td>
+    <td class="num">${pct(s.known_share)}</td></tr>`).join('');
+}
+
+async function drawTimeline() {
+  const box = $('timeline');
+  const s = spotRows.find(x => x.id === selSpot);
+  if (!s) { box.hidden = true; return; }
+  const { from, to } = period();
+  const d = await api(`/api/spots/${s.id}/history?from=${from}&to=${to}`);
+  const days = [];
+  for (let t = new Date(to + 'T00:00'); t >= new Date(from + 'T00:00') && days.length < 31; t.setDate(t.getDate() - 1)) days.push(new Date(t));
+  const color = { free: 'var(--st-free)', occupied: 'var(--st-occ)', unknown: 'var(--st-unk)' };
+  const label = { free: 'вільне', occupied: 'зайняте', unknown: 'немає даних' };
+  box.hidden = false;
+  box.innerHTML = `<h2 style="margin-top:6px">Історія місця ${s.number}</h2>
+    <div class="legend"><span><i class="sq" style="background:var(--st-free)"></i>вільне</span>
+    <span><i class="sq" style="background:var(--st-occ)"></i>зайняте</span><span><i class="sq" style="background:var(--st-unk)"></i>немає даних</span></div>` +
+    days.map(day => {
+      const a = day.getTime(), b = a + 864e5;
+      const segs = d.intervals.map(iv => {
+        const s0 = Math.max(a, Date.parse(iv.start)), s1 = Math.min(b, Date.parse(iv.end));
+        if (s1 <= s0) return '';
+        const t = `${label[iv.state]}: ${new Date(Date.parse(iv.start)).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} – ` +
+          (iv.open ? 'зараз' : new Date(Date.parse(iv.end)).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+        return `<span title="${t}" style="left:${(s0 - a) / 864e3}%;width:${(s1 - s0) / 864e3}%;background:${color[iv.state]}"></span>`;
+      }).join('');
+      return `<div class="day"><span>${day.toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'numeric' })}</span><div class="strip">${segs}</div></div>`;
+    }).join('') +
+    `<div class="hours"><span></span><div>${[0, 6, 12, 18, 24].map(h => `<span>${h === 24 ? '24:00' : hh(h)}</span>`).join('')}</div></div>` +
+    (days.length >= 31 ? '<p class="hint">Показано останні 31 день періоду.</p>' : '');
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ---------- період і завантаження ----------
+function period() { return { from: $('from').value, to: $('to').value }; }
+function setPreset(days) {
+  const to = new Date(), from = new Date();
+  from.setDate(to.getDate() - days + 1);
+  $('from').value = iso(from); $('to').value = iso(to);
+  load();
+}
+function markPreset() {
+  const { from, to } = period();
+  const days = Math.round((new Date(to) - new Date(from)) / 864e5) + 1;
+  document.querySelectorAll('#presets button').forEach(b =>
+    b.setAttribute('aria-pressed', String(to === iso(new Date()) && +b.dataset.days === days)));
+}
+
+async function load() {
+  const { from, to } = period();
+  markPreset();
+  history.replaceState(null, '', `?from=${from}&to=${to}`);
+  $('csv').href = `/api/stats/export.csv?from=${from}&to=${to}`;
+  try {
+    const [st, sp] = await Promise.all([api(`/api/stats?from=${from}&to=${to}`), api(`/api/stats/spots?from=${from}&to=${to}`)]);
+    stats = st;
+    spotRows = sp.spots.map((s, i) => ({ ...s, order: i }));
+  } catch (err) {
+    $('note').textContent = err.message; $('note').hidden = false;
+    return;
+  }
+  const s = stats.summary;
+  $('kOcc').textContent = pct(s.occupancy);
+  $('kOccS').textContent = s.coverage != null ? `дані по ${pct(s.coverage)} місць` : '';
+  $('kPeak').textContent = s.peak ? pct(s.peak.occupancy) : '—';
+  $('kPeakS').textContent = s.peak ? new Date(s.peak.ts).toLocaleString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) +
+    ` · вільних ${s.peak.free}` : '';
+  const q = s.quietest_hour != null ? stats.hourly[s.quietest_hour] : null;
+  $('kQuiet').textContent = q ? hh(q.hour) : '—';
+  $('kQuietS').textContent = q ? `заповненість ${pct(q.occupancy)}` + (s.busiest_hour != null ? ` · найтісніше о ${hh(s.busiest_hour)}` : '') : '';
+  $('kFree').textContent = s.free_avg ?? '—';
+  $('kFreeS').textContent = s.free_min != null ? `найменше — ${s.free_min} з ${s.total}` : '';
+  const notes = [];
+  if (!s.samples) notes.push('За цей період даних немає: статистика збирається з моменту запуску детекції.');
+  else {
+    if (s.coverage != null && s.coverage < 0.8)
+      notes.push(`Стан відомий лише для ${pct(s.coverage)} місць (решта не розмічені на камерах або без даних) — заповненість рахується по них.`);
+    const since = s.collecting_since && new Date(s.collecting_since);
+    if (since && since > new Date(from + 'T00:00'))
+      notes.push(`Статистика збирається з ${since.toLocaleString('uk-UA', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`);
+    if (s.completeness != null && s.completeness < 0.9)
+      notes.push(`Даних немає за ${pct(1 - s.completeness)} цього часу — обробник камер не працював.`);
+  }
+  $('note').textContent = notes.join(' ');
+  $('note').hidden = !notes.length;
+  drawHourly(); drawDaily(); drawHeat(); drawSpots();
+  if (selSpot) drawTimeline();
+}
+
+async function api(path) {
+  const r = await fetch(path);
+  let d = null; try { d = await r.json(); } catch {}
+  if (!r.ok) throw new Error((d && d.detail) || 'помилка ' + r.status);
+  return d;
+}
+
+document.querySelectorAll('#presets button').forEach(b => b.onclick = () => setPreset(+b.dataset.days));
+$('from').onchange = $('to').onchange = () => { if ($('from').value && $('to').value) load(); };
+document.querySelectorAll('#spots th').forEach(th => th.onclick = () => {
+  if (sortKey === th.dataset.k) sortAsc = !sortAsc;
+  else { sortKey = th.dataset.k; sortAsc = th.dataset.k === 'sort'; }
+  drawSpots();
+});
+$('spots').tBodies[0].onclick = e => {
+  const tr = e.target.closest('tr[data-id]');
+  if (!tr) return;
+  selSpot = +tr.dataset.id === selSpot ? null : +tr.dataset.id;
+  drawSpots(); drawTimeline();
+};
+let rz;
+addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (stats) { drawHourly(); drawDaily(); drawHeat(); } }, 150); });
+
+const qs = new URLSearchParams(location.search);
+if (qs.get('from') && qs.get('to')) { $('from').value = qs.get('from'); $('to').value = qs.get('to'); load(); }
+else setPreset(7);
+</script>
+</body>
+</html>

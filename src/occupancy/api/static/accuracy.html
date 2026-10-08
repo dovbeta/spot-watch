@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Перевірка точності</title>
+<script src="/assets/auth.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .layout { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:1100px) { .layout { grid-template-columns:minmax(0, 1.5fr) minmax(340px, 1fr); align-items:start; } }
+  .layout .card { margin:0; }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .task-h { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .task-h .num { font-size:22px; font-weight:700; }
+  .views { display:grid; grid-template-columns:1fr; gap:10px; }
+  @media (min-width:640px) { .views.n2, .views.n3, .views.n4 { grid-template-columns:1fr 1fr; } }
+  .view { margin:0; }
+  .view svg { display:block; width:100%; height:auto; background:#000; border-radius:8px; }
+  .view figcaption { font-size:12px; color:var(--muted); margin-top:4px; display:flex; justify-content:space-between; gap:8px; }
+  .zone { fill:none; stroke:#ffcc00; stroke-width:3; vector-effect:non-scaling-stroke; stroke-dasharray:8 5; }
+  .answers { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-top:12px; }
+  @media (min-width:640px) { .answers { grid-template-columns:repeat(4, 1fr); } }
+  .answers button { padding:14px 10px; font-size:15px; font-weight:600; display:flex; flex-direction:column; align-items:center; gap:2px; }
+  .answers button kbd { font-weight:400; }
+  .answers .free { border-color:color-mix(in srgb, var(--ok) 50%, var(--line)); color:var(--ok); }
+  .answers .occ { border-color:color-mix(in srgb, var(--bad) 50%, var(--line)); color:var(--bad); }
+  .verdict { min-height:22px; margin-top:10px; font-size:14px; }
+  .verdict.ok { color:var(--ok); } .verdict.bad { color:var(--bad); }
+  .kpi { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .kpi .card { margin:0; padding:10px 12px; }
+  .kpi .v { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .kpi .l { font-size:12px; color:var(--muted); }
+  table.small { font-size:13px; }
+  table.small td, table.small th { padding:5px 6px; }
+  .num { font-variant-numeric:tabular-nums; text-align:right; }
+  .acc-bad { color:var(--bad); font-weight:600; } .acc-ok { color:var(--ok); }
+  .filters { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+</style>
+</head>
+<body data-min-role="operator">
+<header>
+  <h1>✅ Перевірка точності</h1>
+</header>
+<div class="wrap">
+  <div class="layout">
+    <div class="card">
+      <div class="task-h">
+        <span class="num" id="tNum">—</span><span class="hint" id="tMeta"></span>
+        <span class="sp"></span><span class="hint" id="today"></span>
+      </div>
+      <p class="hint" style="margin:0 0 10px">Подивіться на місце в жовтій рамці на всіх камерах і скажіть, що там <b>насправді</b>.
+        Відповідь системи покажемо після вашої — щоб не підказувати.</p>
+      <div class="views" id="views"><div class="hint">завантаження…</div></div>
+      <div class="answers">
+        <button class="free" data-a="free">Вільне<kbd>1</kbd></button>
+        <button class="occ" data-a="occupied">Зайняте<kbd>2</kbd></button>
+        <button data-a="unseen">Не видно<kbd>3</kbd></button>
+        <button data-a="skip">Пропустити<kbd>Пробіл</kbd></button>
+      </div>
+      <div class="verdict" id="verdict"></div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <div class="filters">
+          <h2 style="margin:0">Звіт</h2><span class="sp"></span>
+          <select id="period">
+            <option value="1">сьогодні</option>
+            <option value="7" selected>7 днів</option>
+            <option value="30">30 днів</option>
+            <option value="90">90 днів</option>
+          </select>
+        </div>
+        <div class="kpi">
+          <div class="card"><div class="v" id="kAcc">—</div><div class="l">точність (вільне/зайняте)</div></div>
+          <div class="card"><div class="v" id="kAns">—</div><div class="l">є відповідь, а не «немає даних»</div></div>
+          <div class="card"><div class="v" id="kDay">—</div><div class="l">точність удень</div></div>
+          <div class="card"><div class="v" id="kNight">—</div><div class="l">точність уночі</div></div>
+        </div>
+        <p class="hint" id="kNote" style="margin:8px 0 0"></p>
+      </div>
+      <div class="card">
+        <h2>Що насправді × що казала система</h2>
+        <div class="scroll"><table class="small" id="confusion"></table></div>
+      </div>
+      <div class="card">
+        <h2>Камери окремо</h2>
+        <p class="hint" style="margin:0 0 6px">Що сказала б кожна камера сама. Низька точність камери — найчастіше погано
+          намальована зона або поганий ракурс: перевірте її в редакторі («живий стан») чи знизьте вагу.</p>
+        <div class="scroll"><table class="small" id="cams"></table></div>
+      </div>
+      <div class="card">
+        <h2>Найгірші місця</h2>
+        <div class="scroll"><table class="small" id="spots"></table></div>
+      </div>
+      <div class="card">
+        <h2>Останні помилки</h2>
+        <div class="scroll"><table class="small" id="errors"></table></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const ST = { free: 'вільне', occupied: 'зайняте', unknown: 'немає даних', unseen: 'не видно' };
+const KIND = { disabled: 'для людей з інвалідністю', ev: 'зарядка' };
+const pct = v => v == null ? '—' : Math.round(v * 100) + ' %';
+let task = null, busy = false, skipped = [];
+
+async function api(path, opts = {}) {
+  if (opts.body) opts = { ...opts, method: opts.method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) };
+  const r = await fetch(path, opts);
+  let d = null; try { d = await r.json(); } catch {}
+  if (!r.ok) throw new Error((d && d.detail) || 'помилка ' + r.status);
+  return d;
+}
+
+// Кадр камери, обрізаний навколо зони (+ поле), і контур зони поверх
+function view(c) {
+  const fig = document.createElement('figure');
+  fig.className = 'view';
+  const img = new Image();
+  img.onload = () => {
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const xs = c.polygon.map(p => p[0] * W), ys = c.polygon.map(p => p[1] * H);
+    const zw = Math.max(...xs) - Math.min(...xs), zh = Math.max(...ys) - Math.min(...ys);
+    const pad = Math.max(zw, zh) * 0.9 + 40;
+    let x0 = Math.max(0, Math.min(...xs) - pad), y0 = Math.max(0, Math.min(...ys) - pad);
+    let x1 = Math.min(W, Math.max(...xs) + pad), y1 = Math.min(H, Math.max(...ys) + pad);
+    if ((x1 - x0) / (y1 - y0) < 1.2) { const cx = (x0 + x1) / 2, w = (y1 - y0) * 1.2; x0 = Math.max(0, cx - w / 2); x1 = Math.min(W, cx + w / 2); }
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+    const im = document.createElementNS(NS, 'image');
+    im.setAttribute('href', c.image); im.setAttribute('width', W); im.setAttribute('height', H);
+    const pg = document.createElementNS(NS, 'polygon');
+    pg.setAttribute('points', c.polygon.map(p => `${p[0] * W},${p[1] * H}`).join(' '));
+    pg.setAttribute('class', 'zone');
+    svg.append(im, pg);
+    fig.prepend(svg);
+  };
+  img.src = c.image;
+  const cap = document.createElement('figcaption');
+  cap.innerHTML = `<span>${c.camera_name}${c.night ? ' · ніч' : ''}</span><span>кадр ${Math.round(c.age_s)} с тому · <a href="${c.image}" target="_blank">весь кадр</a></span>`;
+  fig.appendChild(cap);
+  return fig;
+}
+
+async function next() {
+  busy = true;
+  $('msg').textContent = '';
+  try {
+    task = await api('/api/accuracy/task', { body: { exclude: skipped.slice(-10) } });
+  } catch (err) {
+    task = null;
+    $('views').innerHTML = `<div class="hint">${err.message}</div>`;
+    $('tNum').textContent = '—'; $('tMeta').textContent = '';
+    busy = false;
+    return;
+  }
+  $('tNum').textContent = `Місце ${task.number}`;
+  $('tMeta').textContent = [KIND[task.kind], `камер: ${task.cameras.length}`].filter(Boolean).join(' · ');
+  const v = $('views');
+  v.className = `views n${Math.min(4, task.cameras.length)}`;
+  v.replaceChildren(...task.cameras.map(view));
+  busy = false;
+}
+
+async function answer(a) {
+  if (busy || !task) return;
+  busy = true;
+  const t = task;
+  try {
+    if (a === 'skip') {
+      skipped.push(t.spot_id);
+      await api('/api/accuracy/skip', { body: { token: t.token, state: 'skip' } });
+      $('verdict').textContent = ''; $('verdict').className = 'verdict';
+    } else {
+      const r = await api('/api/accuracy/label', { body: { token: t.token, state: a } });
+      $('today').textContent = `сьогодні міток: ${r.today}`;
+      const sys = t.predicted, conf = t.confidence ? ` (${pct(t.confidence)})` : '';
+      if (a === 'unseen') { $('verdict').textContent = `Місце ${t.number}: система казала «${ST[sys]}»${conf}. Не враховується в точності.`; $('verdict').className = 'verdict'; }
+      else if (sys === 'unknown') { $('verdict').textContent = `Місце ${t.number}: система не мала відповіді («немає даних»).`; $('verdict').className = 'verdict'; }
+      else {
+        const ok = sys === a;
+        $('verdict').textContent = `${ok ? '✓' : '✗'} Місце ${t.number}: система казала «${ST[sys]}»${conf}${ok ? '' : `, а насправді ${ST[a]}`}.`;
+        $('verdict').className = 'verdict ' + (ok ? 'ok' : 'bad');
+      }
+      loadReport();
+    }
+  } catch (err) { $('msg').textContent = err.message; $('msg').className = 'msg bad'; }
+  busy = false;
+  next();
+}
+
+function table(el, head, rows) {
+  el.innerHTML = `<thead><tr>${head.map(h => `<th${h.n ? ' class="num"' : ''}>${h.t}</th>`).join('')}</tr></thead><tbody>` +
+    (rows.length ? rows.map(r => `<tr>${r.map((c, i) => `<td${head[i].n ? ' class="num"' : ''}>${c}</td>`).join('')}</tr>`).join('')
+                 : `<tr><td colspan="${head.length}" class="hint">ще немає міток</td></tr>`) + '</tbody>';
+}
+const accCell = v => v == null ? '—' : `<span class="${v < 0.9 ? 'acc-bad' : v >= 0.97 ? 'acc-ok' : ''}">${pct(v)}</span>`;
+
+async function loadReport() {
+  const days = +$('period').value, to = new Date(), from = new Date();
+  from.setDate(to.getDate() - days + 1);
+  const f = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let r;
+  try { r = await api(`/api/accuracy/report?from=${f(from)}&to=${f(to)}`); } catch { return; }
+  $('today').textContent = `сьогодні міток: ${r.today}`;
+  $('kAcc').innerHTML = accCell(r.total.accuracy);
+  $('kAns').textContent = pct(r.total.answered);
+  $('kDay').innerHTML = accCell(r.day.accuracy);
+  $('kNight').innerHTML = accCell(r.night.accuracy);
+  $('kNote').textContent = r.total.labels
+    ? `Міток: ${r.total.labels} (видно — ${r.total.visible}, з відповіддю системи — ${r.total.decided}). ` +
+      `Хибно «вільне»: ${r.total.false_free}, хибно «зайняте»: ${r.total.false_occupied}. Ціль: ≥ 97 % удень, ≥ 90 % уночі.`
+    : 'Міток ще немає. 15 хвилин на день дають ~300 міток — досить, щоб побачити слабкі місця.';
+  table($('confusion'), [{ t: 'насправді \\ система' }, { t: 'вільне', n: 1 }, { t: 'зайняте', n: 1 }, { t: 'немає даних', n: 1 }],
+    ['free', 'occupied', 'unseen'].map(s => [ST[s], r.confusion[s].free, r.confusion[s].occupied, r.confusion[s].unknown]));
+  table($('cams'), [{ t: 'Камера' }, { t: 'Міток', n: 1 }, { t: 'Відповідей', n: 1 }, { t: 'Точність', n: 1 }],
+    r.cameras.map(c => [`<a href="/cameras/${c.camera_id}/zones">${c.camera_name || 'камера ' + c.camera_id}</a>`, c.labels, c.decided, accCell(c.accuracy)]));
+  table($('spots'), [{ t: 'Місце' }, { t: 'Міток', n: 1 }, { t: 'Точність', n: 1 }, { t: 'Немає даних', n: 1 }],
+    r.spots.filter(s => s.visible).slice(0, 12).map(s => [`<b>${s.number}</b>`, s.labels, accCell(s.accuracy),
+      s.visible ? pct(1 - (s.answered ?? 0)) : '—']));
+  table($('errors'), [{ t: 'Коли' }, { t: 'Місце' }, { t: 'Насправді' }, { t: 'Система' }],
+    r.errors.map(e => [new Date(e.ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+      `<b>${e.number}</b>`, ST[e.state], `${ST[e.predicted]}${e.p_occupied != null ? ` (p ${e.p_occupied.toFixed(2)})` : ''}`]));
+}
+
+document.querySelectorAll('.answers button').forEach(b => b.onclick = () => answer(b.dataset.a));
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const a = { '1': 'free', '2': 'occupied', '3': 'unseen', ' ': 'skip', 'ArrowRight': 'skip' }[e.key];
+  if (a) { e.preventDefault(); answer(a); }
+});
+$('period').onchange = loadReport;
+// незакрите завдання при виході — прибрати одразу, не чекаючи години
+addEventListener('pagehide', () => { if (task) navigator.sendBeacon?.('/api/accuracy/skip', new Blob([JSON.stringify({ token: task.token, state: 'skip' })], { type: 'application/json' })); });
+
+next();
+loadReport();
+</script>
+</body>
+</html>

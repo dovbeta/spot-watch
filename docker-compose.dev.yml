@@ -1,0 +1,5 @@
+# Тестова камера для розробки: rtsp://go2rtc:8554/fake (генерується ffmpeg усередині go2rtc).
+services:
+  go2rtc:
+    volumes:
+      - ./deploy/go2rtc.dev.yaml:/config/go2rtc.yaml:ro

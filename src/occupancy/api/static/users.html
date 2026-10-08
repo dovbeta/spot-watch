@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Користувачі</title>
+<script src="/assets/auth.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .wrap { max-width:1000px; }
+  @media (min-width:640px) { .card { padding:14px 16px; } }
+  h2 { margin-bottom:12px; }
+  /* форми: на телефоні — поля одне під одним на всю ширину */
+  .form { display:flex; flex-direction:column; gap:10px; }
+  .form input, .form select, .form .btn { width:100%; }
+  @media (min-width:640px) {
+    .form { flex-direction:row; flex-wrap:wrap; align-items:flex-end; }
+    .form input, .form select, .form .btn { width:auto; }
+  }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--muted); }
+  tr.off td:not(:last-child) { opacity:.55; }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  @media (min-width:760px) { .acts { justify-content:flex-start; } }
+  .roles { font-size:13px; color:var(--muted); margin:10px 0 0; padding-left:18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>👤 Користувачі</h1>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>Мій пароль</h2>
+    <form class="form" id="pwForm">
+      <input type="text" autocomplete="username" id="pwUser" hidden>
+      <label>Поточний пароль <input type="password" id="pwCur" autocomplete="current-password" required></label>
+      <label>Новий пароль (≥ 8 символів) <input type="password" id="pwNew" autocomplete="new-password" minlength="8" required></label>
+      <label>Ще раз <input type="password" id="pwNew2" autocomplete="new-password" minlength="8" required></label>
+      <button class="btn primary">Змінити пароль</button>
+    </form>
+    <div class="msg" id="pwMsg"></div>
+  </div>
+
+  <div data-min-role="admin">
+    <div class="card">
+      <h2>Новий користувач</h2>
+      <form class="form" id="addForm">
+        <label>Логін <input id="nUser" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required size="14"></label>
+        <label>Ім'я (необов'язково) <input id="nName" autocomplete="off" size="16"></label>
+        <label>Роль
+          <select id="nRole">
+            <option value="viewer">перегляд</option>
+            <option value="operator">оператор</option>
+            <option value="admin">адміністратор</option>
+          </select>
+        </label>
+        <label>Пароль <input type="password" id="nPass" autocomplete="new-password" minlength="8" required size="14"></label>
+        <button class="btn primary">Створити</button>
+      </form>
+      <ul class="roles">
+        <li><b>перегляд</b> — схема двору і статистика (без кадрів з камер);</li>
+        <li><b>оператор</b> — те саме + кадри камер і перевірка точності;</li>
+        <li><b>адміністратор</b> — усе, включно з камерами, розміткою і користувачами.</li>
+      </ul>
+      <div class="msg" id="addMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Усі користувачі</h2>
+      <div class="scroll">
+        <table class="stack inline">
+          <thead><tr><th>Логін</th><th>Ім'я</th><th>Роль</th><th>Стан</th><th>Останній вхід</th><th>Сесії</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="msg" id="listMsg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ROLE_LABELS = { viewer: 'перегляд', operator: 'оператор', admin: 'адміністратор' };
+const fmt = s => s ? new Date(s).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const say = (id, text, kind) => { $(id).textContent = text; $(id).className = 'msg' + (kind ? ' ' + kind : ''); };
+
+async function api(path, opts = {}) {
+  if (opts.body && typeof opts.body !== 'string') {
+    opts = { ...opts, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) };
+  }
+  const r = await fetch(path, opts);
+  let data = null; try { data = await r.json(); } catch {}
+  if (!r.ok) {
+    const d = data && data.detail;
+    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => x.msg).join('; ') : 'помилка ' + r.status);
+  }
+  return data;
+}
+
+let me = null;
+
+$('pwForm').onsubmit = async e => {
+  e.preventDefault();
+  if ($('pwNew').value !== $('pwNew2').value) { say('pwMsg', 'Нові паролі не збігаються', 'bad'); return; }
+  try {
+    await api('/auth/password', { method: 'POST', body: { current_password: $('pwCur').value, new_password: $('pwNew').value } });
+    $('pwForm').reset();
+    say('pwMsg', 'Пароль змінено. Інші сесії цього облікового запису завершено.', 'ok');
+  } catch (err) { say('pwMsg', err.message, 'bad'); }
+};
+
+$('addForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const u = await api('/admin/users', { method: 'POST', body: {
+      username: $('nUser').value.trim(), display_name: $('nName').value.trim() || null,
+      role: $('nRole').value, password: $('nPass').value } });
+    $('addForm').reset();
+    say('addMsg', `Створено ${u.username}. Передайте пароль користувачу — він зможе змінити його тут.`, 'ok');
+    load();
+  } catch (err) { say('addMsg', err.message, 'bad'); }
+};
+
+async function patch(u, body, okText) {
+  try {
+    await api(`/admin/users/${u.id}`, { method: 'PATCH', body });
+    say('listMsg', okText, 'ok');
+  } catch (err) { say('listMsg', err.message, 'bad'); }
+  load();
+}
+
+function row(u) {
+  const tr = document.createElement('tr');
+  if (u.disabled) tr.className = 'off';
+  const self = me && u.id === me.id;
+  const td = (content) => { const c = document.createElement('td'); if (content instanceof Node) c.appendChild(content); else c.textContent = content; tr.appendChild(c); return c; };
+  const name = document.createElement('span');
+  name.textContent = u.username + (self ? ' (ви)' : '');
+  td(name);
+  td(u.display_name || '—').className = u.display_name ? '' : 'muted';
+  const sel = document.createElement('select');
+  Object.entries(ROLE_LABELS).forEach(([v, l]) => sel.add(new Option(l, v, false, v === u.role)));
+  sel.disabled = self;
+  sel.onchange = () => patch(u, { role: sel.value }, `Роль ${u.username}: ${ROLE_LABELS[sel.value]}`);
+  td(sel);
+  const b = document.createElement('span');
+  b.className = 'badge' + (u.disabled ? ' bad' : '');
+  b.textContent = u.disabled ? 'заблоковано' : 'активний';
+  td(b);
+  td(fmt(u.last_login_at));
+  td(String(u.sessions));
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  const btn = (text, cls, fn) => { const x = document.createElement('button'); x.className = 'btn sm ' + cls; x.textContent = text; x.onclick = fn; acts.appendChild(x); };
+  btn('Пароль', '', () => {
+    const pw = prompt(`Новий пароль для ${u.username} (≥ 8 символів). Усі його сесії буде завершено.`);
+    if (pw) patch(u, { password: pw }, `Пароль ${u.username} змінено`);
+  });
+  if (!self) {
+    btn(u.disabled ? 'Розблокувати' : 'Заблокувати', u.disabled ? '' : 'bad',
+        () => patch(u, { disabled: !u.disabled }, `${u.username}: ${u.disabled ? 'розблоковано' : 'заблоковано'}`));
+    btn('Видалити', 'bad', async () => {
+      if (!confirm(`Видалити користувача ${u.username}? `)) return;
+      try { await api(`/admin/users/${u.id}`, { method: 'DELETE' }); say('listMsg', `Видалено ${u.username}`, 'ok'); }
+      catch (err) { say('listMsg', err.message, 'bad'); }
+      load();
+    });
+  }
+  td(acts);
+  return tr;
+}
+
+async function load() {
+  try {
+    const users = await api('/admin/users');
+    $('rows').replaceChildren(...users.map(row));
+  } catch (err) { say('listMsg', err.message, 'bad'); }
+}
+
+ME.then(m => {
+  me = m;
+  $('pwUser').value = m.username;
+  if (m.role === 'admin') load();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+.env
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+backups/

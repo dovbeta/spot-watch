@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Паркінг двору</title>
+<script src="/assets/auth.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .layout { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:960px) { .layout { grid-template-columns:minmax(0, 1.4fr) minmax(300px, 1fr); align-items:start; } }
+  .layout .card { margin:0; }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .stat.free .v { color:var(--ok); } .stat.busy .v { color:var(--bad); } .stat.unk .v { color:var(--muted); }
+  #plan svg { display:block; width:100%; height:auto; max-height:80vh; margin:0 auto; max-width:560px; }
+  #plan g[id] { cursor:pointer; }
+  #plan g.disabled .spot { fill:#2b2f36; }
+  #plan g.disabled .lbl { fill:#c9ced6; }
+  #plan g.conflict .spot { stroke:#f59f00; stroke-width:3; }
+  #plan g.stale { opacity:.5; }
+  #plan g.sel .spot { stroke:#2563eb; stroke-width:3.5; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; color:var(--muted); margin-top:10px; justify-content:center; }
+  .legend i { display:inline-block; width:14px; height:14px; border-radius:3px; vertical-align:-3px; margin-right:5px; }
+  .ev { list-style:none; margin:10px 0 0; padding:0; font-size:13px; }
+  .ev li { display:flex; gap:8px; align-items:center; padding:5px 0; border-bottom:1px solid var(--line); }
+  .ev li:last-child { border:0; }
+  .ev .p { font-variant-numeric:tabular-nums; min-width:64px; }
+  .ev .bar { flex:1; height:6px; border-radius:3px; background:var(--chip); overflow:hidden; }
+  .ev .bar span { display:block; height:100%; }
+  .st-free { color:var(--ok); } .st-occupied { color:var(--bad); } .st-unknown, .st-disabled { color:var(--muted); }
+  .updated { font-size:12px; color:var(--muted); text-align:right; margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🅿️ Паркінг двору</h1>
+</header>
+<div class="wrap">
+  <div class="banner warn" id="banner" hidden></div>
+  <div class="cards">
+    <div class="card stat free"><div class="v" id="kFree">—</div><div class="l">вільно</div></div>
+    <div class="card stat busy"><div class="v" id="kBusy">—</div><div class="l">зайнято</div></div>
+    <div class="card stat unk"><div class="v" id="kUnk">—</div><div class="l">невідомо</div></div>
+    <div class="card stat"><div class="v" id="kOcc">—</div><div class="l" id="kOccL">заповненість</div></div>
+  </div>
+  <div class="layout">
+    <div class="card">
+      <h2>Схема двору</h2>
+      <div id="plan"><p class="hint">завантаження…</p></div>
+      <div class="legend">
+        <span><i style="background:#3ccf78"></i>вільне</span>
+        <span><i style="background:#7f2a2a"></i>зайняте</span>
+        <span><i style="background:repeating-linear-gradient(45deg,#dcdfe3 0 3px,#bfc3c9 3px 5px)"></i>немає даних</span>
+        <span><i style="background:#2b2f36"></i>недоступне</span>
+        <span><i style="border:2px solid #f59f00"></i>камери не згодні</span>
+      </div>
+      <div class="updated" id="updated"></div>
+    </div>
+    <div class="side">
+      <div class="card" id="spotCard">
+        <h2 id="spTitle">Місце</h2>
+        <p class="hint" id="spHint">Натисніть місце на схемі, щоб побачити подробиці.</p>
+        <dl class="kv" id="spInfo" hidden></dl>
+        <div id="spEv" data-min-role="operator" hidden>
+          <h2 style="margin-top:14px">Що бачать камери</h2>
+          <ul class="ev" id="evList"></ul>
+          <p class="hint" style="margin:8px 0 0">p — ймовірність, що місце зайняте, за цією камерою; вага — наскільки їй
+            зараз можна вірити (якість кадру, перекриття іншими авто, свіжість, вага ракурсу).</p>
+        </div>
+      </div>
+      <div class="card" data-min-role="operator">
+        <h2>Камери</h2>
+        <p class="hint" style="margin:0">Розмітка місць на кадрах — на сторінці кожної <a href="/cameras">камери</a>.
+          Місця без жодної зони завжди «немає даних».</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STATE = { free: 'вільне', occupied: 'зайняте', unknown: 'немає даних', disabled: 'недоступне' };
+const KIND = { disabled: 'для людей з інвалідністю', ev: 'зарядка електромобілів' };
+const CLS = { free: 'free', occupied: 'busy', unknown: 'unknown', disabled: 'disabled' };
+let data = null, selected = null, byCode = new Map();
+const fmtSince = iso => {
+  if (!iso) return '—';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  const t = new Date(iso).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (s < 60) return `${t} (щойно)`;
+  if (s < 3600) return `${t} (${Math.round(s / 60)} хв)`;
+  if (s < 86400) return `${t} (${Math.floor(s / 3600)} год ${Math.round(s % 3600 / 60)} хв)`;
+  return `${t} (${Math.floor(s / 86400)} д)`;
+};
+
+async function loadPlan() {
+  const plan = $('plan');
+  plan.innerHTML = await (await fetch('/api/scheme.svg')).text();
+  const svg = plan.querySelector('svg');
+  svg.removeAttribute('width'); svg.removeAttribute('height');
+  plan.addEventListener('click', e => {
+    const g = e.target.closest('g[id]');
+    if (g && byCode.has(g.id)) { selected = g.id; render(); }
+  });
+}
+
+function render() {
+  if (!data) return;
+  const s = data.summary;
+  $('kFree').textContent = s.free; $('kBusy').textContent = s.occupied; $('kUnk').textContent = s.unknown;
+  $('kOcc').textContent = s.occupancy == null ? '—' : Math.round(s.occupancy * 100) + ' %';
+  $('kOccL').textContent = `заповненість · дані по ${Math.round(s.coverage * 100)} % місць`;
+  const stale = !data.worker_alive || data.spots.some(x => x.stale && x.state !== 'disabled');
+  $('banner').textContent = !data.worker_alive
+    ? 'Обробник камер не працює — стан місць не оновлюється і може бути застарілим.'
+    : stale ? 'Частина даних застаріла.' : '';
+  $('banner').hidden = !$('banner').textContent;
+  byCode = new Map(data.spots.map(x => [x.code, x]));
+  for (const sp of data.spots) {
+    const g = document.getElementById(sp.code);
+    if (!g) continue;
+    g.setAttribute('class', [CLS[sp.state], sp.conflict && 'conflict', sp.stale && 'stale', sp.code === selected && 'sel']
+      .filter(Boolean).join(' '));
+    const t = g.querySelector('title');
+    if (t) t.textContent = `${sp.number}${KIND[sp.kind] ? ' — ' + KIND[sp.kind] : ''} · ${STATE[sp.state]}`;
+  }
+  $('updated').textContent = `оновлено ${new Date().toLocaleTimeString('uk-UA')}`;
+  renderSpot();
+}
+
+function renderSpot() {
+  const sp = byCode.get(selected);
+  $('spHint').hidden = !!sp; $('spInfo').hidden = !sp;
+  if (!sp) { $('spEv').hidden = true; return; }
+  $('spTitle').textContent = `Місце ${sp.number}`;
+  const rows = [
+    ['Стан', `<b class="st-${sp.state}">${STATE[sp.state]}</b>${sp.conflict ? ' · ⚠ камери не згодні' : ''}${sp.stale ? ' · дані застаріли' : ''}`],
+    ['З', sp.state === 'disabled' ? '' : fmtSince(sp.since)],
+    ['Впевненість', sp.state === 'free' || sp.state === 'occupied' ? Math.round(sp.confidence * 100) + ' %' : ''],
+    ['Тип', KIND[sp.kind] || ''],
+  ].filter(([, v]) => v);
+  $('spInfo').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  const ev = sp.evidence;
+  $('spEv').hidden = !ev;
+  if (!ev) return;
+  $('evList').replaceChildren(...(ev.length ? ev : [null]).map(e => {
+    const li = document.createElement('li');
+    if (!e) { li.className = 'hint'; li.textContent = 'Місце не розмічене на жодній камері.'; return li; }
+    const a = document.createElement('a');
+    a.href = `/cameras/${e.camera_id}/zones#${sp.code}`;
+    a.textContent = e.camera_name || `камера ${e.camera_id}`;
+    const p = document.createElement('span');
+    p.className = 'p';
+    p.textContent = `p ${e.p.toFixed(2)}`;
+    const bar = document.createElement('span');
+    bar.className = 'bar';
+    bar.title = `вага ${e.omega.toFixed(2)} (якість ${e.quality.toFixed(2)}, ракурс ${e.weight}, кадр ${Math.round(e.age_s)} с тому)`;
+    const fill = document.createElement('span');
+    fill.style.width = Math.min(100, e.omega * 100) + '%';
+    fill.style.background = e.p >= 0.7 ? 'var(--bad)' : e.p <= 0.3 ? 'var(--ok)' : 'var(--warn)';
+    bar.appendChild(fill);
+    const w = document.createElement('span');
+    w.className = 'hint';
+    w.textContent = `вага ${e.omega.toFixed(2)}`;
+    li.append(a, p, bar, w);
+    return li;
+  }));
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/occupancy/current');
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    render();
+  } catch {
+    $('banner').textContent = 'Не вдалося оновити стан місць — перевірте зв\'язок.';
+    $('banner').hidden = false;
+  }
+}
+
+(async () => {
+  await loadPlan();
+  if (location.hash) selected = decodeURIComponent(location.hash.slice(1));
+  await refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+})();
+</script>
+</body>
+</html>

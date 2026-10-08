@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Камери</title>
+<script src="/assets/auth.js"></script>
+<script src="/assets/camform.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .grid { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:640px) { .grid { grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); } }
+  .cam { display:flex; flex-direction:column; gap:8px; margin:0; color:inherit; }
+  .cam:hover { border-color:var(--accent); }
+  .cam .title { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+  .cam .title b { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cam .why { font-size:12.5px; color:var(--warn); min-height:1em; }
+  .cam .why.bad { color:var(--bad); }
+  .empty { text-align:center; padding:40px 16px; color:var(--muted); }
+</style>
+</head>
+<body data-min-role="operator">
+<header>
+  <h1>📷 Камери</h1>
+  <span class="sp"></span>
+  <button class="btn primary" id="add" data-min-role="admin">+ Додати камеру</button>
+</header>
+
+<div class="wrap">
+  <div class="banner" id="banner" hidden></div>
+  <div class="cards" id="summary"></div>
+  <div class="grid" id="list"></div>
+  <div class="card empty" id="empty" hidden>
+    Камер ще немає.<span data-min-role="admin"> Натисніть «Додати камеру» — знадобиться RTSP-адреса і логін/пароль камери.</span>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cards = new Map();  // id → {el, img, ...}
+let thumbTick = 0;
+
+function card(cam) {
+  const a = document.createElement('a');
+  a.className = 'card cam';
+  a.href = `/cameras/${cam.id}`;
+  a.innerHTML = `<div class="frame"><span class="ph"></span><span class="age" hidden></span></div>
+    <div class="title"><b></b><span class="badge-slot"></span></div>
+    <div class="hint meta"></div><div class="why"></div>`;
+  return { el: a, frame: a.querySelector('.frame'), ph: a.querySelector('.ph'), age: a.querySelector('.age'),
+           name: a.querySelector('b'), slot: a.querySelector('.badge-slot'), meta: a.querySelector('.meta'),
+           why: a.querySelector('.why'), img: null };
+}
+
+function update(c, cam, refreshThumb) {
+  c.name.textContent = cam.name;
+  c.slot.replaceChildren(statusBadge(cam));
+  const parts = [];
+  if (cam.frame_w) parts.push(`${cam.frame_w}×${cam.frame_h}`);
+  parts.push(`кадр раз на ${cam.poll_interval_s} с`);
+  parts.push(cam.zones ? `зон: ${cam.zones}` : "без розмітки");
+  if (cam.enabled) parts.push(`останній кадр: ${ago(cam.last_frame_at)}`);
+  c.meta.textContent = parts.join(' · ');
+  const why = cam.status === 'online' || cam.status === 'disabled' ? '' : (cam.last_error || cam.status_text || '');
+  c.why.textContent = why;
+  c.why.className = 'why' + (cam.status === 'offline' ? ' bad' : '');
+  if (!cam.has_frame) {
+    c.ph.textContent = cam.enabled ? 'кадрів ще немає' : 'камера вимкнена';
+    if (c.img) { c.img.remove(); c.img = null; }
+    c.age.hidden = true;
+    return;
+  }
+  c.ph.textContent = '';
+  if (!c.img) {
+    c.img = new Image();
+    c.img.alt = cam.name;
+    c.img.loading = 'lazy';
+    c.frame.prepend(c.img);
+    refreshThumb = true;
+  }
+  if (refreshThumb) c.img.src = `/api/cameras/${cam.id}/frame.jpg?t=${Date.now()}`;
+  c.age.hidden = !cam.last_frame_at;
+  c.age.textContent = ago(cam.last_frame_at);
+}
+
+function summary(cams) {
+  const n = s => cams.filter(c => c.status === s).length;
+  const items = [['Усього', cams.length], ['Онлайн', n('online')], ['З проблемами', n('degraded') + n('displaced')],
+                 ["Без зв'язку", n('offline')]];
+  $('summary').replaceChildren(...items.map(([l, v]) => {
+    const d = document.createElement('div');
+    d.className = 'card stat';
+    d.innerHTML = '<div class="v"></div><div class="l"></div>';
+    d.firstChild.textContent = v;
+    d.lastChild.textContent = l;
+    return d;
+  }));
+}
+
+async function load() {
+  let cams;
+  try { cams = await api('/api/cameras'); } catch (err) { return; }
+  const refreshThumbs = thumbTick++ % 2 === 0;  // мініатюри — раз на 10 с, статуси — раз на 5 с
+  const seen = new Set();
+  cams.forEach(cam => {
+    seen.add(cam.id);
+    let c = cards.get(cam.id);
+    if (!c) { c = card(cam); cards.set(cam.id, c); }
+    update(c, cam, refreshThumbs);
+  });
+  for (const [id, c] of cards) if (!seen.has(id)) { c.el.remove(); cards.delete(id); }
+  $('list').replaceChildren(...cams.map(cam => cards.get(cam.id).el));
+  $('empty').hidden = cams.length > 0;
+  summary(cams);
+  systemBanner($('banner'));
+}
+
+$('add').onclick = async () => {
+  const cam = await openCameraDialog(null);
+  if (cam) location.href = `/cameras/${cam.id}`;
+};
+
+load();
+setInterval(() => { if (!document.hidden) load(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

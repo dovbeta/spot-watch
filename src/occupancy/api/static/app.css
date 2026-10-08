@@ -1,0 +1,176 @@
+/* Спільні стилі порталу. Mobile-first: базові правила — для телефона (вузький екран, дотик),
+   ширші екрани додаються через @media (min-width: …). Точки перелому: 640 (великий телефон / планшет),
+   760 (таблиці стають таблицями), 960 (меню розділів у шапці замість «☰»). */
+:root { --bg:#f6f7f9; --card:#fff; --fg:#1b1f24; --muted:#6b7280; --line:#e2e5ea; --accent:#2563eb;
+        --ok:#1a7f37; --warn:#b7791f; --bad:#b42318; --chip:#eef1f5; --gutter:12px; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0f1216; --card:#181c22; --fg:#e6e8eb; --muted:#8b93a0; --line:#2a3039; --accent:#5b8def;
+          --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --chip:#222831; }
+}
+@media (min-width:640px) { :root { --gutter:16px; } }
+
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg);
+       -webkit-tap-highlight-color:transparent; }
+a { color:var(--accent); text-decoration:none; }
+.sp { flex:1; }
+.muted { color:var(--muted); }
+.plate { font-family:ui-monospace, Consolas, monospace; letter-spacing:.05em; font-weight:650; }
+
+/* ---------- шапка ---------- */
+header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+         padding:8px var(--gutter); padding-top:max(8px, env(safe-area-inset-top));
+         background:var(--card); border-bottom:1px solid var(--line); position:relative; z-index:20; }
+header h1 { font-size:16px; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+@media (min-width:640px) {
+  header { gap:10px 18px; padding:10px var(--gutter); position:sticky; top:0; }
+}
+
+/* ---------- розмітка ---------- */
+.wrap { max-width:1300px; margin:0 auto; padding:12px var(--gutter) 40px;
+        padding-bottom:max(40px, env(safe-area-inset-bottom)); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; min-width:0; }
+@media (min-width:640px) { .card { padding:12px 14px; } }
+.cards { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+@media (min-width:640px) { .cards { grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:10px; } }
+.cards > .card { margin:0; }
+.stat .v { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+.stat .l { color:var(--muted); font-size:12.5px; }
+@media (min-width:640px) { .stat .v { font-size:26px; } }
+h2 { font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+
+/* ---------- позначки ---------- */
+.badge { display:inline-block; font-size:11.5px; padding:2px 8px; border-radius:99px; background:var(--chip); white-space:nowrap; }
+.badge.ok { color:var(--ok); } .badge.bad { color:var(--bad); } .badge.warn { color:var(--warn); }
+
+/* ---------- поля й кнопки ---------- */
+/* 16px на телефоні — інакше iOS збільшує сторінку при фокусі на полі */
+input, select, textarea, button { font:inherit; font-size:16px; color:inherit; }
+input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea {
+  padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); max-width:100%; }
+input[type=checkbox], input[type=radio] { width:18px; height:18px; margin:0; accent-color:var(--accent); }
+textarea { resize:vertical; min-height:58px; }
+button, .btn { padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg);
+               cursor:pointer; white-space:nowrap; touch-action:manipulation; }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+button:hover, .btn:hover { border-color:var(--accent); }
+button:disabled, .btn:disabled { opacity:.5; cursor:default; }
+.btn.primary, button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+.btn.bad, button.bad { color:var(--bad); }
+.btn.sm { padding:4px 9px; font-size:13px; }
+@media (pointer:coarse) {
+  button, .btn, select, input:not([type=checkbox]):not([type=radio]):not([type=file]) { min-height:40px; }
+  .btn.sm { min-height:34px; }
+  kbd { display:none; }  /* гарячі клавіші на телефоні ні до чого */
+}
+@media (min-width:640px) {
+  input, select, textarea, button { font-size:14px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea { padding:6px 9px; border-radius:7px; }
+  input[type=checkbox], input[type=radio] { width:auto; height:auto; }
+  button, .btn { padding:6px 11px; border-radius:7px; }
+  .btn.sm { padding:3px 8px; font-size:12.5px; }
+}
+.msg { min-height:18px; font-size:13px; margin-top:8px; color:var(--muted); }
+.msg.bad { color:var(--bad); } .msg.ok { color:var(--ok); }
+.hint { font-size:12.5px; color:var(--muted); line-height:1.45; }
+
+/* ---------- таблиці ---------- */
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:12px; color:var(--muted); font-weight:600; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+tr:last-child td { border-bottom:0; }
+.scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+@media (min-width:760px) { .hide-lg { display:none !important; } }
+@media (max-width:759.98px) { .hide-sm { display:none !important; } }
+
+/* table.stack: на телефоні кожен рядок — окрема картка, клітинки одна під одною з підписом колонки
+   (data-label; auth.js проставляє його із заголовка таблиці). З 760px — звичайна таблиця. */
+table.stack thead { display:none; }
+table.stack, table.stack tbody, table.stack tr, table.stack td { display:block; }
+table.stack tr { padding:10px 0; border-bottom:1px solid var(--line); }
+table.stack tr:last-child { border-bottom:0; }
+table.stack td { border:0; padding:2px 0; }
+table.stack td[data-label]:not([data-label=""])::before {
+  content:attr(data-label); display:block; font-size:11.5px; color:var(--muted); margin-top:4px; }
+/* table.stack.inline — компактніше: підпис і значення в один рядок (для коротких значень) */
+@media (max-width:759.98px) {
+  table.stack td:empty, table.stack td.td-empty { display:none !important; }
+  table.stack.inline td[data-label]:not([data-label=""]) { display:flow-root; text-align:right; padding:3px 0; }
+  table.stack.inline td[data-label]:not([data-label=""])::before { float:left; margin:0 12px 0 0; text-align:left; font-size:12.5px; }
+  table.stack.inline td[data-label=""] { font-weight:600; }
+}
+@media (min-width:760px) {
+  table.stack { display:table; }
+  table.stack thead { display:table-header-group; }
+  table.stack tbody { display:table-row-group; }
+  table.stack tr { display:table-row; padding:0; border:0; }
+  table.stack td { display:table-cell; padding:7px 8px; border-bottom:1px solid var(--line); }
+  table.stack tr:last-child td { border-bottom:0; }
+  table.stack td[data-label]::before { content:none; }
+}
+
+/* ---------- діалоги: на телефоні — аркуш знизу на всю ширину ---------- */
+dialog.sheet { border:1px solid var(--line); background:var(--card); color:var(--fg); padding:0;
+               width:100%; max-width:100%; margin:auto 0 0; max-height:92dvh; border-radius:14px 14px 0 0;
+               padding-bottom:env(safe-area-inset-bottom); overflow:auto; overscroll-behavior:contain; }
+dialog.sheet::backdrop { background:rgba(0,0,0,.5); }
+@media (min-width:640px) {
+  dialog.sheet { width:min(520px, 94vw); margin:auto; border-radius:12px; max-height:90vh; padding-bottom:0; }
+}
+
+/* ---------- меню розділів (будує auth.js) ---------- */
+.nav-toggle { order:-1; display:inline-flex; align-items:center; justify-content:center; position:relative;
+              width:40px; height:40px; min-height:0; padding:0; font-size:20px; line-height:1;
+              border:1px solid var(--line); border-radius:9px; background:transparent; color:inherit; flex:none; }
+.nav-toggle .nav-badge { position:absolute; top:-5px; right:-6px; }
+.nav-panel { display:none; flex-basis:100%; flex-direction:column; gap:10px; padding:4px 0 6px; }
+header.nav-open .nav-panel { display:flex; order:99; }
+header.nav-open .nav-toggle .nav-badge { display:none; }
+.app-nav { display:flex; flex-direction:column; gap:2px; font-size:15px; }
+.app-nav a { padding:10px 12px; border-radius:8px; color:inherit; text-decoration:none; white-space:nowrap;
+             display:flex; align-items:center; gap:8px; }
+.app-nav a:hover { background:var(--chip); }
+.app-nav a[aria-current="page"] { background:var(--chip); color:var(--accent); font-weight:600; }
+.nav-badge { font-size:11px; font-weight:600; min-width:18px; padding:1px 6px; border-radius:99px;
+             background:var(--bad); color:#fff; text-align:center; line-height:1.4; }
+.auth-box { display:flex; align-items:center; gap:10px; font-size:14px; padding:8px 12px 0; border-top:1px solid var(--line); }
+.auth-box .auth-user { color:inherit; display:inline-flex; gap:6px; align-items:center; flex:1; min-width:0; }
+.auth-box .auth-role { font-size:11.5px; padding:1px 7px; border-radius:99px; background:var(--chip); color:var(--muted); }
+@media (min-width:960px) {
+  .nav-toggle { display:none; }
+  .nav-panel { display:contents; }
+  .app-nav { flex-direction:row; flex-wrap:wrap; font-size:13.5px; }
+  .app-nav a { padding:5px 10px; border-radius:7px; display:inline-flex; gap:6px; }
+  .auth-box { font-size:13px; padding:0; border:0; }
+  .auth-box .auth-user { flex:none; }
+  .auth-box button { font-size:13px; padding:4px 10px; }
+}
+body.auth-no > :not(header):not(.auth-denied) { display:none !important; }
+.auth-denied { max-width:520px; margin:60px auto; padding:20px; text-align:center; color:var(--muted); }
+
+/* ---------- камери ---------- */
+.st { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:2px 9px;
+      border-radius:99px; background:var(--chip); white-space:nowrap; }
+.st::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
+.st.online { color:var(--ok); } .st.degraded, .st.displaced { color:var(--warn); }
+.st.offline { color:var(--bad); } .st.disabled { color:var(--muted); }
+.st.stale { opacity:.55; }
+.banner { border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:13.5px;
+          background:color-mix(in srgb, var(--bad) 12%, var(--card)); border:1px solid color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.banner.warn { background:color-mix(in srgb, var(--warn) 12%, var(--card)); border-color:color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.frame { position:relative; background:#000; border-radius:8px; overflow:hidden; aspect-ratio:16/9;
+         display:flex; align-items:center; justify-content:center; color:#9aa3ad; font-size:13px; text-align:center; padding:0; }
+.frame img { width:100%; height:100%; object-fit:contain; display:block; }
+.frame .age { position:absolute; left:8px; bottom:8px; font-size:11.5px; color:#fff; background:rgba(0,0,0,.55);
+              padding:2px 7px; border-radius:6px; font-variant-numeric:tabular-nums; }
+.kv { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; font-size:13.5px; margin:0; }
+.kv dt { color:var(--muted); } .kv dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.form-grid { display:flex; flex-direction:column; gap:12px; padding:16px; }
+.form-grid label { display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--muted); }
+.form-grid label.check { flex-direction:row; align-items:center; gap:8px; color:var(--fg); font-size:14px; }
+.form-grid input:not([type=checkbox]), .form-grid textarea { width:100%; }
+.form-grid h3 { margin:0; font-size:16px; }
+.mono { font-family:ui-monospace, Consolas, monospace; font-size:12.5px; }

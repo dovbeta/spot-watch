@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Камера</title>
+<script src="/assets/auth.js"></script>
+<script src="/assets/camform.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .layout { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:960px) { .layout { grid-template-columns:minmax(0, 2fr) minmax(300px, 1fr); align-items:start; } }
+  .layout .card { margin:0; }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .bar { display:flex; height:18px; border-radius:5px; overflow:hidden; background:var(--chip); margin:6px 0 4px; }
+  .bar span { height:100%; min-width:1px; }
+  .bar .online { background:var(--ok); } .bar .degraded, .bar .displaced { background:var(--warn); }
+  .bar .offline { background:var(--bad); } .bar .disabled, .bar .none { background:var(--line); }
+  .axis { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); }
+  .events { list-style:none; margin:10px 0 0; padding:0; font-size:13px; max-height:220px; overflow:auto; }
+  .events li { display:flex; gap:10px; align-items:center; padding:4px 0; border-bottom:1px solid var(--line); }
+  .events li:last-child { border:0; }
+  .events time { color:var(--muted); font-variant-numeric:tabular-nums; min-width:92px; }
+  .ref { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0; }
+  .ref figure { margin:0; }
+  .ref figcaption { font-size:11.5px; color:var(--muted); margin-top:3px; }
+  h1 .st { margin-left:8px; vertical-align:middle; }
+</style>
+</head>
+<body data-min-role="operator">
+<header>
+  <h1><a href="/cameras" title="До списку камер">📷</a> <span id="title">Камера</span></h1>
+</header>
+
+<div class="wrap">
+  <div class="banner" id="banner" hidden></div>
+  <div class="banner warn" id="statusBanner" hidden></div>
+  <div class="layout">
+    <div class="card">
+      <div class="frame" id="frame"><span id="ph">завантаження…</span><span class="age" id="age" hidden></span></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="fresh" title="Взяти кадр прямо зараз через go2rtc">⟳ Свіжий кадр</button>
+        <label class="row hint"><input type="checkbox" id="auto" checked> оновлювати автоматично</label>
+        <span class="hint" id="frameMsg"></span>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h2>Стан</h2>
+        <dl class="kv" id="info"></dl>
+        <div class="row" style="margin-top:12px" data-min-role="admin">
+          <button class="btn" id="edit">Редагувати</button>
+          <button class="btn" id="toggle"></button>
+          <button class="btn bad" id="del">Видалити</button>
+        </div>
+        <div class="msg" id="msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>Розмітка паркомісць</h2>
+        <p class="hint" style="margin:0 0 10px" id="zonesInfo"></p>
+        <a class="btn" id="zonesLink" href="#">Відкрити редактор розмітки</a>
+      </div>
+
+      <div class="card">
+        <h2>Доступність за 24 год</h2>
+        <div class="bar" id="bar"></div>
+        <div class="axis"><span id="axFrom"></span><span>зараз</span></div>
+        <ul class="events" id="events"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Референсний кадр</h2>
+        <p class="hint" style="margin:0">З ним система порівнює кадри раз на 5 хв: якщо камеру повернули чи зсунули,
+          статус стане «камеру зрушено», бо розмітка паркомісць уже не збігатиметься з зображенням.</p>
+        <div class="ref">
+          <figure><div class="frame" id="refFrame"><span>немає</span></div><figcaption id="refCap">еталон</figcaption></figure>
+          <figure><div class="frame" id="nowFrame"><span>—</span></div><figcaption>зараз</figcaption></figure>
+        </div>
+        <div data-min-role="admin">
+          <button class="btn" id="refBtn">Зробити поточний кадр еталоном</button>
+          <p class="hint">Лише якщо камеру переналаштували навмисно. Після цього перевірте розмітку паркомісць: вона прив'язана до картинки.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const camId = +location.pathname.split('/').pop();
+let cam = null, frameTimer = null, frameImg = null;
+const say = (text, kind) => { $('msg').textContent = text; $('msg').className = 'msg' + (kind ? ' ' + kind : ''); };
+const fmtTime = iso => new Date(iso).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+function showImage(box, src, onload) {
+  let img = box.querySelector('img');
+  if (!img) {
+    img = new Image();
+    img.alt = 'Кадр з камери';
+    box.prepend(img);
+  }
+  const next = new Image();  // підміняємо лише завантажений кадр — без блимання
+  next.onload = () => { img.src = next.src; box.querySelector('span:not(.age)')?.remove(); onload && onload(); };
+  next.onerror = () => onload && onload(true);
+  next.src = src;
+}
+
+function renderInfo() {
+  $('title').textContent = cam.name;
+  document.title = `Камера — ${cam.name}`;
+  const h1 = $('title').parentElement;
+  h1.querySelector('.st')?.remove();
+  h1.appendChild(statusBadge(cam));
+  const rows = [
+    ['Статус', `${STATUS_LABEL[cam.status] || cam.status}, з ${fmtTime(cam.status_since)}`],
+    ['Причина', cam.status === 'online' ? '' : (cam.last_error || cam.status_text || '')],
+    ['Останній кадр', ago(cam.last_frame_at)],
+    ['Роздільність', cam.frame_w ? `${cam.frame_w}×${cam.frame_h}` : '—'],
+    ['Опитування', `раз на ${cam.poll_interval_s} с`],
+    ['Адреса', cam.rtsp_url_masked],
+    ['Примітка', cam.note || ''],
+  ].filter(([, v]) => v);
+  $('info').replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v;
+    if (k === 'Адреса') dd.className = 'mono';
+    return [dt, dd];
+  }));
+  $('toggle').textContent = cam.enabled ? 'Вимкнути' : 'Увімкнути';
+  const warn = { displaced: 'Камеру зрушено відносно еталона. Перевірте кріплення камери; якщо зміна навмисна — оновіть еталон і розмітку.',
+                 degraded: `Проблема з зображенням: ${cam.status_text || ''}.`,
+                 offline: `Немає кадрів від камери${cam.last_error ? ': ' + cam.last_error : ''}.` }[cam.status];
+  $('statusBanner').textContent = warn || '';
+  $('statusBanner').hidden = !warn || !cam.enabled;
+  $('statusBanner').className = 'banner' + (cam.status === 'offline' ? '' : ' warn');
+  $('refCap').textContent = cam.reference_at ? `еталон від ${fmtTime(cam.reference_at)}` : 'еталону ще немає';
+  $('refBtn').disabled = !cam.enabled;
+  $('zonesInfo').textContent = cam.zones
+    ? `Розмічено місць: ${cam.zones}.` : 'Розмітки ще немає: позначте на кадрі паркомісця, які видно з цієї камери.';
+  $('zonesLink').href = `/cameras/${camId}/zones`;
+}
+
+function loadFrame() {
+  if (!cam || !cam.has_frame) {
+    $('ph').textContent = cam && cam.enabled ? 'кадрів від камери ще немає' : 'камера вимкнена';
+    return;
+  }
+  fetch(`/api/cameras/${camId}/frame.jpg?t=${Date.now()}`).then(async r => {
+    if (!r.ok) return;
+    const age = parseFloat(r.headers.get('X-Frame-Age'));
+    $('age').hidden = isNaN(age);
+    $('age').textContent = isNaN(age) ? '' : `кадр ${age < 60 ? Math.round(age) + ' с' : Math.round(age / 60) + ' хв'} тому`;
+    const url = URL.createObjectURL(await r.blob());
+    let pending = 2;
+    const done = () => { if (--pending === 0) URL.revokeObjectURL(url); };
+    showImage($('frame'), url, done);
+    showImage($('nowFrame'), url, done);
+  }).catch(() => {});
+}
+
+function scheduleFrames() {
+  clearInterval(frameTimer);
+  if ($('auto').checked && cam && cam.enabled) {
+    frameTimer = setInterval(() => { if (!document.hidden) loadFrame(); }, Math.max(2, cam.poll_interval_s) * 1000);
+  }
+}
+
+async function loadEvents() {
+  const d = await api(`/api/cameras/${camId}/events?hours=24`);
+  const end = new Date(d.now).getTime(), start = end - 24 * 3600e3;
+  const segs = [];
+  let cur = d.initial ? d.initial.status : 'none', t = start;
+  d.events.forEach(e => {
+    const at = new Date(e.at).getTime();
+    segs.push([cur, at - t]);
+    cur = e.status; t = at;
+  });
+  segs.push([cur, end - t]);
+  $('bar').replaceChildren(...segs.filter(([, w]) => w > 0).map(([s, w]) => {
+    const sp = document.createElement('span');
+    sp.className = s;
+    sp.style.flexGrow = w;
+    sp.title = STATUS_LABEL[s] || 'немає даних';
+    return sp;
+  }));
+  $('axFrom').textContent = new Date(start).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+  const reason = { created: 'камеру додано', config: 'зміна налаштувань', waiting: 'очікування першого кадру',
+                   no_frames: 'немає кадрів', frozen: 'потік завис', dark: 'чорний кадр', overexposed: 'засвічений кадр',
+                   shifted: 'зсув відносно еталона' };
+  $('events').replaceChildren(...d.events.slice().reverse().slice(0, 50).map(e => {
+    const li = document.createElement('li');
+    const tm = document.createElement('time');
+    tm.textContent = fmtTime(e.at);
+    const why = document.createElement('span');
+    why.className = 'hint';
+    why.textContent = reason[e.reason] || '';
+    li.append(tm, statusBadge({ status: e.status }), why);
+    return li;
+  }));
+  if (!d.events.length) $('events').innerHTML = '<li class="hint">Змін статусу за добу не було</li>';
+}
+
+async function load(first) {
+  try {
+    cam = await api(`/api/cameras/${camId}`);
+  } catch (err) {
+    $('title').textContent = err.message;
+    document.querySelector('.layout').hidden = true;
+    return;
+  }
+  renderInfo();
+  if (first) { loadFrame(); scheduleFrames(); }
+  if (cam.has_reference) showImage($('refFrame'), `/api/cameras/${camId}/reference.jpg?t=${cam.reference_at}`);
+  loadEvents().catch(() => {});
+  systemBanner($('banner'));
+}
+
+$('fresh').onclick = async () => {
+  $('fresh').disabled = true;
+  $('frameMsg').textContent = 'запит до камери…';
+  try {
+    const r = await fetch(`/api/cameras/${camId}/frame.jpg?fresh=1`);
+    if (!r.ok) {
+      let d = ''; try { d = (await r.json()).detail; } catch {}
+      throw new Error(d || 'помилка ' + r.status);
+    }
+    const url = URL.createObjectURL(await r.blob());
+    showImage($('frame'), url, () => URL.revokeObjectURL(url));
+    $('age').hidden = false;
+    $('age').textContent = 'щойно';
+    $('frameMsg').textContent = '';
+  } catch (err) { $('frameMsg').textContent = err.message; }
+  $('fresh').disabled = false;
+};
+$('auto').onchange = scheduleFrames;
+
+$('edit').onclick = async () => {
+  const saved = await openCameraDialog(cam);
+  if (saved) { say('Збережено', 'ok'); await load(); scheduleFrames(); }
+};
+$('toggle').onclick = async () => {
+  try {
+    await api(`/api/cameras/${camId}`, { method: 'PATCH', body: { enabled: !cam.enabled } });
+    say(cam.enabled ? 'Камеру вимкнено' : 'Камеру увімкнено — статус оновиться за кілька секунд', 'ok');
+    await load(); scheduleFrames();
+  } catch (err) { say(err.message, 'bad'); }
+};
+$('del').onclick = async () => {
+  if (!confirm(`Видалити камеру «${cam.name}»? Разом з нею буде видалено її журнал статусів і розмітку зон (${cam.zones || 0}).`)) return;
+  try {
+    await api(`/api/cameras/${camId}`, { method: 'DELETE' });
+    location.href = '/cameras';
+  } catch (err) { say(err.message, 'bad'); }
+};
+$('refBtn').onclick = async () => {
+  if (!confirm('Наступний якісний кадр стане новим еталоном. Продовжити?')) return;
+  try {
+    await api(`/api/cameras/${camId}/reference`, { method: 'POST' });
+    say('Еталон оновиться з наступним кадром', 'ok');
+    setTimeout(load, Math.max(3, cam.poll_interval_s * 2) * 1000);
+  } catch (err) { say(err.message, 'bad'); }
+};
+
+load(true);
+setInterval(() => { if (!document.hidden) load(); }, 5000);
+</script>
+</body>
+</html>

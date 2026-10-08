@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Розмітка паркомісць</title>
+<script src="/assets/auth.js"></script>
+<script src="/assets/camform.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .layout { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:960px) { .layout { grid-template-columns:minmax(0, 2.2fr) minmax(280px, 1fr); align-items:start; } }
+  .layout .card { margin:0; }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  @media (min-width:960px) { .side { position:sticky; top:62px; } }
+
+  .stage { position:relative; background:#000; border-radius:8px; overflow:hidden; user-select:none; -webkit-user-select:none; }
+  .stage img { display:block; width:100%; height:auto; }
+  .stage .ph { display:flex; align-items:center; justify-content:center; aspect-ratio:16/9; color:#9aa3ad; font-size:13px; }
+  .stage svg { position:absolute; inset:0; width:100%; height:100%; }
+  .stage.edit svg { touch-action:none; }
+  .stage.draw svg { cursor:crosshair; }
+  .zone { fill:rgba(60,207,120,.18); stroke:#3ccf78; vector-effect:non-scaling-stroke; stroke-width:1.5; }
+  .zone.sel { fill:rgba(255,204,0,.28); stroke:#ffcc00; stroke-width:2.5; }
+  .stage.edit .zone { cursor:pointer; } .stage.edit .zone.sel { cursor:move; }
+  .stage.draw .zone { cursor:crosshair; }
+  .zlbl { fill:#fff; font-weight:700; paint-order:stroke; stroke:#000; stroke-width:3px; stroke-linejoin:round;
+          text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+  .zlbl.sel { fill:#ffcc00; }
+  .vx { fill:#ffcc00; stroke:#000; vector-effect:non-scaling-stroke; stroke-width:1.5; cursor:grab; }
+  .draft { fill:rgba(255,204,0,.15); stroke:#ffcc00; vector-effect:non-scaling-stroke; stroke-width:2; stroke-dasharray:6 4; pointer-events:none; }
+  .draft-vx { fill:#fff; stroke:#000; vector-effect:non-scaling-stroke; stroke-width:1.5; pointer-events:none; }
+  .draft-vx.first { fill:#ffcc00; }
+  .det { fill:none; stroke:#22d3ee; vector-effect:non-scaling-stroke; stroke-width:1.5; pointer-events:none; }
+  .det.moving { stroke:#a78bfa; stroke-dasharray:5 4; }
+  .det-fp { fill:rgba(34,211,238,.18); stroke:none; pointer-events:none; }
+  .det-lbl { fill:#22d3ee; font-weight:600; paint-order:stroke; stroke:#000; stroke-width:3px; pointer-events:none; }
+  .det-lbl.moving { fill:#a78bfa; }
+  .live-legend { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:6px; }
+  .live-legend i { display:inline-block; width:12px; height:12px; border-radius:2px; vertical-align:-2px; margin-right:4px; }
+  .rowcut { stroke:#ffcc00; vector-effect:non-scaling-stroke; stroke-width:1.5; stroke-dasharray:4 3; pointer-events:none; }
+
+  .mode { font-size:13.5px; padding:8px 10px; border-radius:8px; background:var(--chip); margin:0 0 8px; min-height:20px; }
+  .mode b { color:var(--accent); }
+  .tools { margin-top:10px; }
+  .tools .sp { flex:1; }
+  .keys { margin:8px 0 0; padding-left:18px; }
+  .keys li { margin:2px 0; }
+  kbd { font:11.5px ui-monospace, Consolas, monospace; padding:1px 5px; border:1px solid var(--line); border-bottom-width:2px;
+        border-radius:4px; background:var(--card); }
+
+  #plan svg { display:block; width:100%; height:auto; max-height:70vh; }
+  #plan g[id] { cursor:pointer; }
+  #plan g[id] .spot { fill:#d5d9df; }
+  #plan g.other .spot { fill:#8fb4f5; }
+  #plan g.here .spot { fill:#3ccf78; }
+  #plan g.range .spot { fill:#ffe08a; }
+  #plan g[id]:hover .spot { fill:#ffb347; }
+  #plan g.sel .spot { fill:#ffcc00; stroke:#d6336c; stroke-width:3; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); margin:8px 0 0; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:4px; }
+  .find { display:flex; gap:8px; margin-bottom:8px; }
+  .find input { flex:1; min-width:0; }
+  .weight { display:flex; align-items:center; gap:8px; }
+  .weight input { flex:1; }
+  .unsaved { color:var(--warn); font-weight:600; }
+</style>
+</head>
+<body data-min-role="operator">
+<header>
+  <h1><a id="back" href="/cameras" title="До камери">📷</a> <span id="title">Розмітка паркомісць</span></h1>
+</header>
+
+<div class="wrap">
+  <div class="banner" id="banner" hidden></div>
+  <div class="banner warn" id="camBanner" hidden></div>
+  <div class="layout">
+    <div class="card">
+      <div class="mode" id="mode">завантаження…</div>
+      <div class="stage" id="stage"><div class="ph" id="ph">завантаження кадру…</div></div>
+      <div class="row tools">
+        <label class="row hint">Кадр:
+          <select id="source">
+            <option value="reference">еталонний</option>
+            <option value="latest">поточний</option>
+          </select>
+        </label>
+        <label class="row hint" title="Що бачить детектор: рамки авто і ймовірність зайнятості кожної зони (оновлюється разом з кадром)">
+          <input type="checkbox" id="live"> живий стан</label>
+        <span class="sp"></span>
+        <span data-min-role="admin" class="row">
+          <button class="btn sm" id="close" hidden title="Замкнути полігон (Enter)">✓ Замкнути</button>
+          <button class="btn sm" id="cancelDraw" hidden title="Скасувати малювання (Esc)">✕ Скасувати</button>
+          <button class="btn sm" id="undo" title="Скасувати дію (Ctrl+Z)">↶</button>
+          <button class="btn sm" id="redo" title="Повторити (Ctrl+Y)">↷</button>
+        </span>
+      </div>
+      <div class="live-legend" id="liveLegend" hidden>
+        <span><i style="background:rgba(60,207,120,.6)"></i>зона вільна</span>
+        <span><i style="background:rgba(220,38,38,.6)"></i>зона зайнята</span>
+        <span><i style="border:2px solid #22d3ee"></i>авто (заштриховано — footprint)</span>
+        <span><i style="border:2px dashed #a78bfa"></i>авто рухається — не враховується</span>
+        <span id="liveAge"></span>
+      </div>
+      <div class="row tools" data-min-role="admin">
+        <span class="hint" id="dirty"></span>
+        <span class="sp"></span>
+        <button class="btn" id="revert">Скасувати зміни</button>
+        <button class="btn primary" id="save">Зберегти</button>
+      </div>
+      <div class="msg" id="msg"></div>
+      <details class="hint" data-min-role="admin">
+        <summary>Як розмічати</summary>
+        <ul class="keys">
+          <li>Оберіть місце на плані двору (або введіть номер) — і клацайте кути місця на кадрі. Замкнути полігон:
+            клік по першій вершині, подвійний клік або <kbd>Enter</kbd>. <kbd>Backspace</kbd> — прибрати останню вершину,
+            <kbd>Esc</kbd> — скасувати.</li>
+          <li>Обводьте <b>асфальт під авто</b> (по лініях розмітки, бордюру), а не кузов: детектор порівнює зону з нижньою частиною авто.</li>
+          <li>Правка: тягніть вершини або всю зону; подвійний клік по стороні — нова вершина; правий клік або
+            <kbd>Alt</kbd>+клік по вершині — видалити її; <kbd>Delete</kbd> — видалити зону місця.</li>
+          <li><b>Ряд</b>: оберіть перше місце ряду, натисніть «▦ Ряд», клікніть на плані останнє місце і клацніть
+            4 кути всього ряду — спершу два кути з боку першого місця, потім два з боку останнього. Ряд поділиться на
+            місця з урахуванням перспективи.</li>
+          <li>Далекі дрібні та сильно закриті іншими авто місця краще не розмічати на цій камері — розмітьте їх на іншій.</li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h2>План двору</h2>
+        <div class="find">
+          <input id="find" list="spotList" placeholder="Номер місця: 12, К1-3" autocomplete="off">
+          <datalist id="spotList"></datalist>
+          <button class="btn" id="row" data-min-role="admin" title="Розмітити кілька місць поспіль одним чотирикутником">▦ Ряд</button>
+        </div>
+        <div id="plan"></div>
+        <div class="legend">
+          <span><i style="background:#3ccf78"></i>є зона на цій камері</span>
+          <span><i style="background:#8fb4f5"></i>лише на інших камерах</span>
+          <span><i style="background:#d5d9df"></i>не розмічено</span>
+        </div>
+      </div>
+
+      <div class="card" id="spotCard" hidden>
+        <h2>Місце <span id="spNum"></span></h2>
+        <dl class="kv" id="spInfo"></dl>
+        <div data-min-role="admin" id="spEdit">
+          <label class="weight hint" title="Наскільки цьому ракурсу можна довіряти порівняно з іншими камерами">
+            Вага ракурсу <input type="range" id="weight" min="0.2" max="2" step="0.1"> <b id="weightV"></b>
+          </label>
+          <p class="hint" style="margin:4px 0 8px">1 — звичайно; менше — місце видно погано (далеко, обрізане краєм кадру, часто закрите).</p>
+          <div class="row">
+            <button class="btn sm" id="redraw">Перемалювати</button>
+            <button class="btn sm bad" id="delZone">Видалити зону</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const camId = +location.pathname.split('/')[2];
+const NS = 'http://www.w3.org/2000/svg';
+const KIND = { regular: 'звичайне', disabled: 'для людей з інвалідністю', ev: 'зарядка електромобілів' };
+const SNAP_PX = 12;  // радіус «влучання» у вершину/першу точку, екранні пікселі
+
+let cam = null, spots = [], byId = new Map(), byCode = new Map();
+let zones = new Map();          // spot_id → {polygon:[[x,y]…], weight}
+let saved = '[]', version = 0;  // збережений стан (для «є незбережені зміни») і його версія
+let selected = null;            // spot_id
+let mode = 'idle';              // idle | draw | row-pick | row-draw
+let draft = [];                 // вершини, що малюються зараз
+let rowSpots = [];              // місця ряду, по порядку від першого
+let cursor = null;              // позиція курсора при малюванні
+let drag = null;                // {kind:'vertex'|'move', i, start, orig}
+let undoStack = [], redoStack = [];
+let canEdit = false, W = 1, H = 1, svg = null, closedAt = 0;
+let live = null, liveTimer = null, imgEl = null;   // live — останні детекції воркера (/detections)
+const FOOTPRINT = 0.4;  // як evidence.footprint у configs/default.yaml
+
+const say = (text, kind) => { $('msg').textContent = text || ''; $('msg').className = 'msg' + (kind ? ' ' + kind : ''); };
+const snapshot = () => JSON.stringify([...zones].sort((a, b) => a[0] - b[0]));
+const restore = s => { zones = new Map(JSON.parse(s)); };
+const spotLabel = id => byId.get(id)?.number ?? '?';
+
+// ---------- геометрія ----------
+const area = p => Math.abs(p.reduce((s, [x0, y0], i) => { const [x1, y1] = p[(i + 1) % p.length]; return s + x0 * y1 - x1 * y0; }, 0)) / 2;
+const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+function segCross(p1, p2, q1, q2) {
+  const d1 = cross(q1, q2, p1), d2 = cross(q1, q2, p2), d3 = cross(p1, p2, q1), d4 = cross(p1, p2, q2);
+  if (d1 && d2 && d3 && d4 && (d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0)) return true;
+  const on = (a, b, c, d) => d === 0 && Math.min(a[0], b[0]) <= c[0] && c[0] <= Math.max(a[0], b[0])
+                                     && Math.min(a[1], b[1]) <= c[1] && c[1] <= Math.max(a[1], b[1]);
+  return on(q1, q2, p1, d1) || on(q1, q2, p2, d2) || on(p1, p2, q1, d3) || on(p1, p2, q2, d4);
+}
+function isSimple(p) {
+  const n = p.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    if (segCross(p[i], p[(i + 1) % n], p[j], p[(j + 1) % n])) return false;
+  }
+  return true;
+}
+// те саме, що перевіряє сервер (occupancy/zones.py) — щоб помилка була видна одразу
+function polygonError(p) {
+  if (p.length < 4) return 'потрібно щонайменше 4 вершини';
+  if (p.length > 12) return 'не більше 12 вершин';
+  if (area(p) < 1e-4) return 'зона надто мала';
+  if (!isSimple(p)) return 'сторони зони перетинаються';
+  return null;
+}
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const round5 = v => Math.round(v * 1e5) / 1e5;
+const centroid = p => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
+// відстань у пікселях екрана між нормалізованими точками
+const pxScale = () => svg ? svg.getBoundingClientRect().width : 1;
+const pxDist = (a, b) => { const r = svg.getBoundingClientRect(); return Math.hypot((a[0] - b[0]) * r.width, (a[1] - b[1]) * r.height); };
+function pxToSeg(p, a, b) {
+  const r = svg.getBoundingClientRect();
+  const P = [p[0] * r.width, p[1] * r.height], A = [a[0] * r.width, a[1] * r.height], B = [b[0] * r.width, b[1] * r.height];
+  const dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / L)) : 0;
+  return Math.hypot(P[0] - A[0] - t * dx, P[1] - A[1] - t * dy);
+}
+
+// Чотирикутник ряду → N зон. Гомографія одиничного квадрата на чотирикутник (Heckbert):
+// u — уздовж ряду (0 — перше місце, 1 — останнє), v — поперек. Рівні кроки по u на площині землі
+// під перспективою стають нерівними на кадрі — так і має бути.
+function splitRow(q, n) {
+  const [p1, p2, p3, p4] = q;            // p1,p2 — бік першого місця; p3 — навпроти p2, p4 — навпроти p1
+  const [x0, y0] = p1, [x1, y1] = p4, [x2, y2] = p3, [x3, y3] = p2;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if (Math.abs(den) < 1e-12) return null;
+  const g = (dx3 * dy2 - dx2 * dy3) / den, h = (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+  const map = (u, v) => { const w = g * u + h * v + 1; return [round5(clamp01((a * u + b * v + x0) / w)), round5(clamp01((d * u + e * v + y0) / w))]; };
+  return Array.from({ length: n }, (_, i) => [map(i / n, 0), map(i / n, 1), map((i + 1) / n, 1), map((i + 1) / n, 0)]);
+}
+
+// ---------- стан і історія ----------
+function commit(fn) {
+  const before = snapshot();
+  fn();
+  if (snapshot() !== before) { undoStack.push(before); redoStack = []; }
+  refresh();
+}
+function undo() { if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); refresh(); }
+function redo() { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); refresh(); }
+const isDirty = () => snapshot() !== saved;
+
+function setMode(m) {
+  mode = m;
+  if (m !== 'draw' && m !== 'row-draw') draft = [];
+  if (m === 'idle' || m === 'draw') rowSpots = [];
+  refresh();
+}
+
+function select(id) {
+  if (mode === 'row-pick' && selected != null && id != null) return pickRowEnd(id);
+  selected = id;
+  draft = [];
+  // нове місце без зони — одразу малюємо; з зоною — правимо
+  setMode(canEdit && id != null && !zones.has(id) ? 'draw' : 'idle');
+}
+
+function closeDraft() {
+  if (mode === 'row-draw') return;
+  const err = polygonError(draft);
+  if (err) { say(`Місце ${spotLabel(selected)}: ${err}`, 'bad'); return; }
+  const poly = draft.map(([x, y]) => [round5(x), round5(y)]);
+  commit(() => zones.set(selected, { polygon: poly, weight: zones.get(selected)?.weight ?? 1 }));
+  closedAt = Date.now();
+  say('');
+  setMode('idle');
+}
+
+function pickRowEnd(id) {
+  const a = byId.get(selected), b = byId.get(id);
+  const [lo, hi] = [Math.min(a.sort_order, b.sort_order), Math.max(a.sort_order, b.sort_order)];
+  let list = spots.filter(s => s.sort_order >= lo && s.sort_order <= hi).map(s => s.id);
+  if (a.sort_order > b.sort_order) list.reverse();
+  if (list.length < 2) { say('Оберіть інше місце — у ряду має бути щонайменше два місця', 'bad'); return; }
+  if (list.length > 30) { say('Задовгий ряд: щонайбільше 30 місць за раз', 'bad'); return; }
+  rowSpots = list;
+  draft = [];
+  mode = 'row-draw';
+  say('');
+  refresh();
+}
+
+function finishRow() {
+  let q = draft.slice(0, 4);
+  // кути з боку останнього місця клацнули «навхрест» — міняємо їх місцями
+  if (segCross(q[0], q[3], q[1], q[2])) q = [q[0], q[1], q[3], q[2]];
+  if (!isSimple(q) || area(q) < 1e-4) { say('Чотирикутник ряду вийшов неправильним — клацніть кути ще раз', 'bad'); draft = []; refresh(); return; }
+  const parts = splitRow(q, rowSpots.length);
+  if (!parts) { say('Не вдалося поділити ряд — клацніть кути ще раз', 'bad'); draft = []; refresh(); return; }
+  const taken = rowSpots.filter(id => zones.has(id));
+  if (taken.length && !confirm(`Місця ${taken.map(spotLabel).join(', ')} вже мають зони на цій камері. Замінити їх?`)) {
+    draft = []; refresh(); return;
+  }
+  commit(() => rowSpots.forEach((id, i) => zones.set(id, { polygon: parts[i], weight: zones.get(id)?.weight ?? 1 })));
+  say(`Розмічено ряд: ${rowSpots.map(spotLabel).join(', ')}. Перевірте межі й за потреби підтягніть вершини.`, 'ok');
+  closedAt = Date.now();
+  selected = rowSpots[0];
+  setMode('idle');
+}
+
+// ---------- малювання накладки ----------
+function el(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const pts = p => p.map(([x, y]) => `${x * W},${y * H}`).join(' ');
+
+function renderOverlay() {
+  if (!svg) return;
+  const s = W / pxScale();      // одиниць кадру на екранний піксель
+  svg.replaceChildren();
+  const ordered = [...zones].sort((a, b) => (a[0] === selected) - (b[0] === selected));  // обрана — зверху
+  const zl = live && live.zones || {};
+  for (const [id, z] of ordered) {
+    const sel = id === selected, e = zl[id];
+    const attrs = { points: pts(z.polygon), class: 'zone' + (sel ? ' sel' : ''), 'data-spot': id };
+    if (e) {  // зелений → червоний за p̂; прозоріше, якщо якість низька
+      const p = e.p_hat, a = 0.15 + 0.45 * Math.max(0.2, e.quality);
+      const rgb = `${Math.round(60 + 160 * p)},${Math.round(207 - 169 * p)},${Math.round(120 - 82 * p)}`;
+      attrs.style = `fill:rgba(${rgb},${a.toFixed(2)})` + (sel ? '' : `;stroke:rgb(${rgb})`);
+    }
+    el('polygon', attrs, svg);
+  }
+  if (live) {
+    for (const d of live.detections) {
+      const [x0, y0, x1, y1] = d.box, cls = 'det' + (d.moving ? ' moving' : '');
+      el('rect', { x: x0 * W, y: y0 * H, width: (x1 - x0) * W, height: (y1 - y0) * H, class: cls }, svg);
+      if (!d.moving) el('rect', { x: x0 * W, y: (y1 - (y1 - y0) * FOOTPRINT) * H, width: (x1 - x0) * W,
+                                  height: (y1 - y0) * FOOTPRINT * H, class: 'det-fp' }, svg);
+      const t = el('text', { x: x0 * W + 3 * s, y: y0 * H - 4 * s, class: 'det-lbl' + (d.moving ? ' moving' : ''), 'font-size': 11 * s }, svg);
+      t.textContent = `${d.score.toFixed(2)}`;
+    }
+  }
+  for (const [id, z] of ordered) {
+    const [cx, cy] = centroid(z.polygon), e = zl[id];
+    const t = el('text', { x: cx * W, y: cy * H, class: 'zlbl' + (id === selected ? ' sel' : ''), 'font-size': 14 * s }, svg);
+    t.textContent = spotLabel(id) + (e ? ` · ${e.p_hat.toFixed(2)}` : '');
+  }
+  const z = zones.get(selected);
+  if (z && canEdit && mode === 'idle') {
+    z.polygon.forEach(([x, y], i) => el('circle', { cx: x * W, cy: y * H, r: 6 * s, class: 'vx', 'data-vi': i }, svg));
+  }
+  if ((mode === 'draw' || mode === 'row-draw') && draft.length) {
+    const line = cursor && draft.length < (mode === 'row-draw' ? 4 : 12) ? [...draft, cursor] : draft;
+    el(line.length > 2 ? 'polygon' : 'polyline', { points: pts(line), class: 'draft' }, svg);
+    draft.forEach(([x, y], i) => el('circle', { cx: x * W, cy: y * H, r: (i ? 4 : 6) * s, class: 'draft-vx' + (i ? '' : ' first') }, svg));
+  }
+}
+
+function renderPlan() {
+  const here = new Set(zones.keys());
+  for (const s of spots) {
+    const g = s.el;
+    if (!g) continue;
+    g.classList.toggle('here', here.has(s.id));
+    g.classList.toggle('other', !here.has(s.id) && s.zones.some(z => z.camera_id !== camId));
+    g.classList.toggle('sel', s.id === selected);
+    g.classList.toggle('range', rowSpots.includes(s.id) && s.id !== selected);
+  }
+}
+
+function renderSide() {
+  const s = byId.get(selected);
+  $('spotCard').hidden = !s;
+  if (!s) return;
+  const z = zones.get(s.id);
+  $('spNum').textContent = s.number;
+  const others = s.zones.filter(x => x.camera_id !== camId);
+  const rows = [
+    ['Тип', KIND[s.kind] || s.kind],
+    ['На цій камері', z ? `зона, ${z.polygon.length} вершин` : 'зони немає'],
+    ['Також видно на', others.length ? others : 'жодній іншій камері'],
+  ];
+  $('spInfo').replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k;
+    if (Array.isArray(v)) v.forEach((o, i) => {
+      const a = document.createElement('a');
+      a.href = `/cameras/${o.camera_id}/zones#${s.code}`;
+      a.textContent = o.camera_name;
+      dd.append(i ? ', ' : '', a);
+    });
+    else dd.textContent = v;
+    return [dt, dd];
+  }));
+  $('spEdit').hidden = !canEdit || !z;
+  if (z) { $('weight').value = z.weight; $('weightV').textContent = (+z.weight).toFixed(1); }
+}
+
+function renderMode() {
+  const n = selected != null ? `<b>${spotLabel(selected)}</b>` : '';
+  let text;
+  if (!canEdit) text = 'Перегляд розмітки. Змінювати її може адміністратор.';
+  else if (mode === 'row-pick') text = `Ряд від місця ${n}: клікніть на плані <b>останнє</b> місце ряду. <kbd>Esc</kbd> — скасувати.`;
+  else if (mode === 'row-draw') {
+    const first = spotLabel(rowSpots[0]), last = spotLabel(rowSpots[rowSpots.length - 1]);
+    text = draft.length < 2
+      ? `Ряд ${first} → ${last} (${rowSpots.length} місць): клацніть <b>два кути з боку місця ${first}</b> (${draft.length}/2).`
+      : `Ряд ${first} → ${last}: тепер <b>два кути з боку місця ${last}</b> (${draft.length - 2}/2).`;
+  } else if (mode === 'draw') text = draft.length
+    ? `Місце ${n}: вершин ${draft.length}. Замкнути — клік по першій вершині, подвійний клік або <kbd>Enter</kbd>.`
+    : `Місце ${n}: клацайте кути місця на кадрі (по асфальту під авто).`;
+  else if (selected != null && zones.has(selected)) text = `Місце ${n}: тягніть вершини або зону. Інше місце — клік по зоні чи на плані.`;
+  else text = 'Оберіть місце на плані двору або введіть його номер.';
+  $('mode').innerHTML = text;
+  const drawing = mode === 'draw' || mode === 'row-draw';
+  $('close').hidden = mode !== 'draw' || draft.length < 4;
+  $('cancelDraw').hidden = !(drawing || mode === 'row-pick');
+  $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length;
+  $('row').disabled = selected == null || mode === 'row-pick' || mode === 'row-draw' || (mode === 'draw' && draft.length > 0);
+  const d = isDirty();
+  $('save').disabled = !d; $('revert').disabled = !d;
+  $('dirty').innerHTML = d ? '<span class="unsaved">● є незбережені зміни</span>' : `зон на камері: ${zones.size}`;
+  const st = $('stage');
+  st.classList.toggle('edit', canEdit);
+  st.classList.toggle('draw', drawing);
+}
+
+function refresh() { renderOverlay(); renderPlan(); renderSide(); renderMode(); }
+
+// ---------- взаємодія з кадром ----------
+function pos(e) {
+  const r = svg.getBoundingClientRect();
+  return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)];
+}
+
+function onDown(e) {
+  if (!canEdit || e.button === 2 || mode !== 'idle') return;
+  const t = e.target, p = pos(e);
+  if (t.dataset.vi != null) {
+    const i = +t.dataset.vi, z = zones.get(selected);
+    if (e.altKey) { deleteVertex(i); return; }
+    drag = { kind: 'vertex', i, before: snapshot() };
+  } else if (t.dataset.spot != null) {
+    const id = +t.dataset.spot;
+    if (id !== selected) { select(id); return; }
+    drag = { kind: 'move', start: p, orig: zones.get(id).polygon.map(q => q.slice()), before: snapshot() };
+  } else return;
+  svg.setPointerCapture(e.pointerId);
+  e.preventDefault();
+}
+
+function onMove(e) {
+  if (!svg) return;
+  const p = pos(e);
+  if (drag) {
+    const z = zones.get(selected);
+    if (drag.kind === 'vertex') z.polygon[drag.i] = [round5(p[0]), round5(p[1])];
+    else {
+      const xs = drag.orig.map(q => q[0]), ys = drag.orig.map(q => q[1]);
+      const dx = Math.min(1 - Math.max(...xs), Math.max(-Math.min(...xs), p[0] - drag.start[0]));
+      const dy = Math.min(1 - Math.max(...ys), Math.max(-Math.min(...ys), p[1] - drag.start[1]));
+      z.polygon = drag.orig.map(([x, y]) => [round5(x + dx), round5(y + dy)]);
+    }
+    renderOverlay();
+  } else if (mode === 'draw' || mode === 'row-draw') { cursor = p; renderOverlay(); }
+}
+
+function onUp() {
+  if (!drag) return;
+  const z = zones.get(selected), before = drag.before;
+  drag = null;
+  const err = polygonError(z.polygon);
+  if (err) { restore(before); say(`Місце ${spotLabel(selected)}: ${err} — зміну скасовано`, 'bad'); refresh(); return; }
+  if (snapshot() !== before) { undoStack.push(before); redoStack = []; }
+  refresh();
+}
+
+function onClick(e) {
+  if (!canEdit) {
+    if (e.target.dataset.spot != null) select(+e.target.dataset.spot);
+    return;
+  }
+  if (mode !== 'draw' && mode !== 'row-draw') return;
+  const p = pos(e);
+  if (mode === 'row-draw') {
+    draft.push(p);
+    if (draft.length === 4) finishRow(); else refresh();
+    return;
+  }
+  if (draft.length && pxDist(p, draft[0]) < SNAP_PX) {
+    if (draft.length >= 4) closeDraft(); else say('Потрібно щонайменше 4 вершини', 'bad');
+    return;
+  }
+  if (draft.length >= 12) { say('Не більше 12 вершин — замкніть полігон', 'bad'); return; }
+  draft.push(p);
+  say('');
+  refresh();
+}
+
+function onDblClick(e) {
+  if (!canEdit || Date.now() - closedAt < 500) return;
+  const p = pos(e);
+  if (mode === 'draw') {
+    // два кліки подвійного кліку вже додали дві майже однакові вершини — лишаємо одну
+    if (draft.length >= 2 && pxDist(draft[draft.length - 1], draft[draft.length - 2]) < 5) draft.pop();
+    if (draft.length >= 4) closeDraft(); else refresh();
+    return;
+  }
+  const z = zones.get(selected);
+  if (mode !== 'idle' || !z || z.polygon.length >= 12) return;
+  let best = -1, bestD = SNAP_PX;
+  z.polygon.forEach((a, i) => { const d = pxToSeg(p, a, z.polygon[(i + 1) % z.polygon.length]); if (d < bestD) { bestD = d; best = i; } });
+  if (best < 0) return;
+  commit(() => z.polygon.splice(best + 1, 0, [round5(p[0]), round5(p[1])]));
+}
+
+function deleteVertex(i) {
+  const z = zones.get(selected);
+  if (z.polygon.length <= 4) { say('У зоні має лишитися щонайменше 4 вершини', 'bad'); return; }
+  const next = z.polygon.filter((_, j) => j !== i);
+  if (polygonError(next)) { say(`Без цієї вершини ${polygonError(next)}`, 'bad'); return; }
+  commit(() => { z.polygon = next; });
+}
+
+function onContext(e) {
+  if (!canEdit) return;
+  if (e.target.dataset.vi != null) { e.preventDefault(); deleteVertex(+e.target.dataset.vi); }
+  else if (mode === 'draw' && draft.length) { e.preventDefault(); draft.pop(); refresh(); }
+}
+
+function deleteZone() {
+  if (selected == null || !zones.has(selected)) return;
+  commit(() => zones.delete(selected));
+  setMode(canEdit ? 'draw' : 'idle');
+}
+
+document.addEventListener('keydown', e => {
+  if (!canEdit || e.target.closest('input, select, textarea')) return;
+  const k = e.key;
+  if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z' || k === 'я' || k === 'Я')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'н')) { e.preventDefault(); redo(); return; }
+  if (k === 'Escape') {
+    if (mode === 'draw' && draft.length) { draft = []; refresh(); }
+    else if (mode === 'row-pick' || mode === 'row-draw') setMode('idle');
+    else select(null);
+  } else if (k === 'Enter' && mode === 'draw') closeDraft();
+  else if (k === 'Backspace' && (mode === 'draw' || mode === 'row-draw') && draft.length) { e.preventDefault(); draft.pop(); refresh(); }
+  else if ((k === 'Delete' || k === 'Backspace') && mode === 'idle' && zones.has(selected)) { e.preventDefault(); deleteZone(); }
+});
+
+// ---------- завантаження ----------
+function loadImage() {
+  const src = $('source').value;
+  const url = `/api/cameras/${camId}/${src === 'reference' ? 'reference' : 'frame'}.jpg?t=${Date.now()}`;
+  const img = new Image();
+  img.alt = 'Кадр з камери';
+  img.draggable = false;
+  img.onload = () => {
+    imgEl = img;
+    W = img.naturalWidth; H = img.naturalHeight;
+    if (cam.frame_w && Math.abs(W / H - cam.frame_w / cam.frame_h) > 0.01) {
+      say('Увага: пропорції цього кадру не збігаються з поточним потоком камери — оновіть еталон.', 'bad');
+    }
+    svg = el('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' });
+    svg.addEventListener('pointerdown', onDown);
+    svg.addEventListener('pointermove', onMove);
+    svg.addEventListener('pointerup', onUp);
+    svg.addEventListener('pointercancel', onUp);
+    svg.addEventListener('pointerleave', () => { if (!drag) { cursor = null; renderOverlay(); } });
+    svg.addEventListener('click', onClick);
+    svg.addEventListener('dblclick', onDblClick);
+    svg.addEventListener('contextmenu', onContext);
+    $('stage').replaceChildren(img, svg);
+    refresh();
+  };
+  img.onerror = () => {
+    if (src === 'reference') { $('source').value = 'latest'; loadImage(); return; }
+    $('stage').replaceChildren(Object.assign(document.createElement('div'), { className: 'ph', textContent: 'кадрів від камери ще немає' }));
+    svg = null;
+  };
+  img.src = url;
+}
+
+async function loadSpots() {
+  spots = await api('/api/spots');
+  byId = new Map(spots.map(s => [s.id, s]));
+  byCode = new Map(spots.map(s => [s.code, s]));
+  const plan = $('plan');
+  if (!plan.firstChild) {
+    plan.innerHTML = await (await fetch('/api/scheme.svg')).text();
+    const s = plan.querySelector('svg');
+    s.removeAttribute('width'); s.removeAttribute('height');
+    plan.addEventListener('click', e => {
+      const g = e.target.closest('g[id]');
+      const sp = g && byCode.get(g.id);
+      if (sp) select(sp.id);
+    });
+    $('spotList').replaceChildren(...spots.map(sp => Object.assign(document.createElement('option'), { value: sp.number })));
+  }
+  spots.forEach(s => { s.el = plan.querySelector(`g[id="${CSS.escape(s.code)}"]`); });
+}
+
+async function loadZones() {
+  const d = await api(`/api/cameras/${camId}/zones`);
+  version = d.version;
+  zones = new Map(d.zones.map(z => [z.spot_id, { polygon: z.polygon, weight: z.weight }]));
+  saved = snapshot();
+  undoStack = []; redoStack = [];
+}
+
+async function load() {
+  try {
+    cam = await api(`/api/cameras/${camId}`);
+  } catch (err) {
+    $('title').textContent = err.message;
+    document.querySelector('.layout').hidden = true;
+    return;
+  }
+  const me = await ME;
+  canEdit = me.role === 'admin';
+  $('title').textContent = `Розмітка — ${cam.name}`;
+  document.title = `Розмітка — ${cam.name}`;
+  $('back').href = `/cameras/${camId}`;
+  if (!cam.has_reference) $('source').value = 'latest';
+  const warn = cam.status === 'displaced'
+    ? 'Камеру зрушено відносно еталона: розмітка може не збігатися з кадром. Якщо зміна навмисна — оновіть еталон на сторінці камери і перевірте зони.'
+    : !cam.enabled ? 'Камера вимкнена.' : '';
+  $('camBanner').textContent = warn; $('camBanner').hidden = !warn;
+  await Promise.all([loadSpots(), loadZones()]);
+  const fromHash = byCode.get(decodeURIComponent(location.hash.slice(1)));
+  selected = fromHash ? fromHash.id : null;
+  mode = canEdit && fromHash && !zones.has(fromHash.id) ? 'draw' : 'idle';
+  loadImage();
+  refresh();
+  systemBanner($('banner'));
+}
+
+// ---------- кнопки ----------
+$('source').onchange = () => { if ($('source').value === 'reference') setLive(false); loadImage(); };
+
+// ---------- живий стан: поточний кадр + що на ньому бачить воркер ----------
+async function refreshLive() {
+  if (document.hidden || drag) return;
+  try {
+    const [fr, dr] = await Promise.all([fetch(`/api/cameras/${camId}/frame.jpg?t=${Date.now()}`),
+                                        fetch(`/api/cameras/${camId}/detections`)]);
+    if (dr.ok) {
+      live = await dr.json();
+      $('liveAge').textContent = `детекція ${Math.round(live.age_s)} с тому · авто: ${live.detections.length}`;
+    } else {
+      live = null;
+      $('liveAge').textContent = (await dr.json()).detail || '';
+    }
+    if (fr.ok && imgEl) {
+      const url = URL.createObjectURL(await fr.blob());
+      const next = new Image();
+      next.onload = () => { imgEl.src = url; renderOverlay(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+      next.src = url;
+    } else renderOverlay();
+  } catch {}
+}
+function setLive(on) {
+  $('live').checked = on;
+  $('liveLegend').hidden = !on;
+  clearInterval(liveTimer);
+  if (!on) { live = null; renderOverlay(); return; }
+  if ($('source').value !== 'latest') { $('source').value = 'latest'; loadImage(); }
+  refreshLive();
+  liveTimer = setInterval(refreshLive, Math.max(2, cam.poll_interval_s) * 1000);
+}
+$('live').onchange = () => setLive($('live').checked);
+$('close').onclick = closeDraft;
+$('cancelDraw').onclick = () => { if (mode === 'draw') { draft = []; refresh(); } else setMode('idle'); };
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+$('row').onclick = () => { if (selected != null) { say(''); setMode('row-pick'); } };
+$('redraw').onclick = () => { draft = []; setMode('draw'); };
+$('delZone').onclick = deleteZone;
+$('weight').oninput = () => { $('weightV').textContent = (+$('weight').value).toFixed(1); };
+$('weight').onchange = () => { const z = zones.get(selected); if (z) commit(() => { z.weight = +$('weight').value; }); };
+$('find').onchange = () => {
+  const q = $('find').value.trim().toUpperCase().replace(/^K/, 'К').replace(/\s+/g, '');
+  const s = spots.find(x => x.number.toUpperCase() === q || x.code.toUpperCase() === q);
+  if (s) { select(s.id); $('find').value = ''; } else if (q) say(`Місця «${$('find').value}» на плані немає`, 'bad');
+};
+$('revert').onclick = () => {
+  if (!confirm('Відкинути всі незбережені зміни розмітки?')) return;
+  undoStack.push(snapshot()); restore(saved); setMode('idle'); say('');
+};
+$('save').onclick = async () => {
+  if (mode === 'draw' && draft.length) { say('Спершу замкніть або скасуйте полігон, що малюється', 'bad'); return; }
+  $('save').disabled = true;
+  try {
+    const body = { version, zones: [...zones].map(([spot_id, z]) => ({ spot_id, polygon: z.polygon, weight: z.weight })) };
+    const d = await api(`/api/cameras/${camId}/zones`, { method: 'PUT', body });
+    version = d.version;
+    zones = new Map(d.zones.map(z => [z.spot_id, { polygon: z.polygon, weight: z.weight }]));
+    saved = snapshot();
+    await loadSpots();
+    say(`Збережено: ${zones.size} зон`, 'ok');
+  } catch (err) { say(err.message, 'bad'); }
+  refresh();
+};
+window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+new ResizeObserver(() => renderOverlay()).observe($('stage'));
+
+load();
+</script>
+</body>
+</html>

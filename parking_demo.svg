@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="470 55 520 850" width="520" height="850" font-family="Arial, sans-serif">
+<style>
+.road{fill:#8a8f96;stroke:#6b7077;stroke-width:1.5;stroke-linejoin:round}
+.spot{stroke:#fff;stroke-width:1.5}
+.y{fill:#fdf3b8}.b{fill:#7cc4ea}.g{fill:#8ce07c}
+.spot:hover{fill:#ffb347}
+/* стан: клас free / busy / unknown на групі місця */
+.free .spot{fill:#3ccf78}
+.busy .spot{fill:#7f2a2a}
+.unknown .spot{fill:url(#nodata)}
+.lbl{font-size:10px;fill:#222;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.free .lbl{fill:#0b3d20;font-weight:bold}
+.busy .lbl{fill:#f3dede}
+.unknown .lbl{fill:#5f646b}
+.leg{font-size:12px;fill:#2b2f36}
+.leg-h{font-size:22px;font-weight:bold;fill:#1e8e4e}
+</style>
+<rect x="470" y="55" width="520" height="850" fill="#f3f1ec"/>
+<path class="road" d="M497,78 H968 V880.0 H913 V808 Q913,795 900,795 H860 V573 H900 Q913,573 913,560 V165 A51.5,51.5 0 0 0 810,165 V182 H655 V165 A52.5,52.5 0 0 0 552,165 V542 Q552,556 564,556 H600 V700 H566 Q552,700 552,714 V737.5 H497 Z"/>
+<defs>
+<symbol id="ico-b" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#1f6fd1"/>
+<circle cx="12.5" cy="4.6" r="2.1" fill="#fff"/>
+<path d="M11.5 8v6.5h5l2.3 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M11.5 11h4.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+<path d="M8.6 11.2a5 5 0 1 0 6.6 7.3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="ico-g" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#263238"/>
+<path d="M13.5 3 L6 13.5 h5 l-1.5 7.5 L18 10.5 h-5 z" fill="#ffd400"/></symbol>
+<pattern id="nodata" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="6" height="6" fill="#dcdfe3"/><rect width="2" height="6" fill="#bfc3c9"/></pattern>
+</defs>
+<g id="S1" class="busy"><rect class="spot y" x="948" y="832.5" width="20" height="47.5"><title>1 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="856.25">1</text></g>
+<g id="S2" class="busy"><rect class="spot y" x="948" y="785.0" width="20" height="47.5"><title>2 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="808.75">2</text></g>
+<g id="S3" class="free"><rect class="spot y" x="948" y="737.5" width="20" height="47.5"><title>3 · вільне</title></rect>
+<text class="lbl" x="958.0" y="761.25">3</text></g>
+<g id="S4" class="busy"><rect class="spot y" x="948" y="690.0" width="20" height="47.5"><title>4 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="713.75">4</text></g>
+<g id="S5" class="busy"><rect class="spot y" x="948" y="642.5" width="20" height="47.5"><title>5 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="666.25">5</text></g>
+<g id="S6" class="busy"><rect class="spot y" x="948" y="595.0" width="20" height="47.5"><title>6 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="618.75">6</text></g>
+<g id="S7" class="busy"><rect class="spot y" x="948" y="547.5" width="20" height="47.5"><title>7 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="571.25">7</text></g>
+<g id="S8" class="busy"><rect class="spot y" x="948" y="500.0" width="20" height="47.5"><title>8 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="523.75">8</text></g>
+<g id="S9" class="busy"><rect class="spot y" x="948" y="452.5" width="20" height="47.5"><title>9 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="476.25">9</text></g>
+<g id="S10" class="busy"><rect class="spot y" x="948" y="405.0" width="20" height="47.5"><title>10 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="428.75">10</text></g>
+<g id="S11" class="busy"><rect class="spot y" x="948" y="357.5" width="20" height="47.5"><title>11 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="381.25">11</text></g>
+<g id="S12" class="busy"><rect class="spot y" x="948" y="310.0" width="20" height="47.5"><title>12 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="333.75">12</text></g>
+<g id="S13" class="busy"><rect class="spot y" x="948" y="262.5" width="20" height="47.5"><title>13 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="286.25">13</text></g>
+<g id="S14" class="free"><rect class="spot y" x="948" y="215.0" width="20" height="47.5"><title>14 · вільне</title></rect>
+<text class="lbl" x="958.0" y="238.75">14</text></g>
+<g id="S15" class="busy"><rect class="spot y" x="948" y="167.5" width="20" height="47.5"><title>15 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="191.25">15</text></g>
+<g id="S16" class="busy"><rect class="spot y" x="948" y="120.0" width="20" height="47.5"><title>16 · зайняте</title></rect>
+<text class="lbl" x="958.0" y="143.75">16</text></g>
+<g id="S17" class="free"><rect class="spot y" x="872" y="80" width="47" height="19"><title>17 · вільне</title></rect>
+<text class="lbl" x="895.5" y="89.5">17</text></g>
+<g id="S18" class="unknown"><rect class="spot y" x="825" y="80" width="47" height="19"><title>18 · немає даних</title></rect>
+<text class="lbl" x="848.5" y="89.5">18</text></g>
+<g id="S19" class="busy"><rect class="spot y" x="778" y="80" width="47" height="19"><title>19 · зайняте</title></rect>
+<text class="lbl" x="801.5" y="89.5">19</text></g>
+<g id="S20" class="busy"><rect class="spot y" x="731" y="80" width="47" height="19"><title>20 · зайняте</title></rect>
+<text class="lbl" x="754.5" y="89.5">20</text></g>
+<g id="S21" class="unknown"><rect class="spot y" x="674" y="80" width="47" height="19"><title>21 · немає даних</title></rect>
+<text class="lbl" x="697.5" y="89.5">21</text></g>
+<g id="S22" class="busy"><rect class="spot y" x="627" y="80" width="47" height="19"><title>22 · зайняте</title></rect>
+<text class="lbl" x="650.5" y="89.5">22</text></g>
+<g id="S23" class="free"><rect class="spot y" x="580" y="80" width="47" height="19"><title>23 · вільне</title></rect>
+<text class="lbl" x="603.5" y="89.5">23</text></g>
+<g id="S24" class="busy"><rect class="spot y" x="533" y="80" width="47" height="19"><title>24 · зайняте</title></rect>
+<text class="lbl" x="556.5" y="89.5">24</text></g>
+<g id="S25" class="busy"><rect class="spot y" x="497" y="120.0" width="20" height="47.5"><title>25 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="143.75">25</text></g>
+<g id="S26" class="busy"><rect class="spot y" x="497" y="167.5" width="20" height="47.5"><title>26 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="191.25">26</text></g>
+<g id="S27" class="busy"><rect class="spot y" x="497" y="215.0" width="20" height="47.5"><title>27 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="238.75">27</text></g>
+<g id="S28" class="free"><rect class="spot y" x="497" y="262.5" width="20" height="47.5"><title>28 · вільне</title></rect>
+<text class="lbl" x="507.0" y="286.25">28</text></g>
+<g id="S29" class="busy"><rect class="spot y" x="497" y="310.0" width="20" height="47.5"><title>29 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="333.75">29</text></g>
+<g id="S30" class="busy"><rect class="spot y" x="497" y="357.5" width="20" height="47.5"><title>30 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="381.25">30</text></g>
+<g id="S31" class="free"><rect class="spot y" x="497" y="405.0" width="20" height="47.5"><title>31 · вільне</title></rect>
+<text class="lbl" x="507.0" y="428.75">31</text></g>
+<g id="S32" class="busy"><rect class="spot y" x="497" y="452.5" width="20" height="47.5"><title>32 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="476.25">32</text></g>
+<g id="S33" class="busy"><rect class="spot y" x="497" y="500.0" width="20" height="47.5"><title>33 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="523.75">33</text></g>
+<g id="S34" class="busy"><rect class="spot y" x="497" y="547.5" width="20" height="47.5"><title>34 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="571.25">34</text></g>
+<g id="S35" class="busy"><rect class="spot y" x="497" y="595.0" width="20" height="47.5"><title>35 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="618.75">35</text></g>
+<g id="S36" class="busy"><rect class="spot y" x="497" y="642.5" width="20" height="47.5"><title>36 · зайняте</title></rect>
+<text class="lbl" x="507.0" y="666.25">36</text></g>
+<g id="S37" class="free"><rect class="spot y" x="497" y="690.0" width="20" height="47.5"><title>37 · вільне</title></rect>
+<text class="lbl" x="507.0" y="713.75">37</text></g>
+<g id="K1-1" class="busy"><rect class="spot b" x="861" y="762" width="46" height="32"><title>К1-1 — для людей з інвалідністю · зайняте</title></rect>
+<use href="#ico-b" x="864" y="771.0" width="14" height="14"/>
+<text class="lbl" x="892.0" y="778.0">К1-1</text></g>
+<g id="K1-2" class="busy"><rect class="spot g" x="861" y="730" width="46" height="23"><title>К1-2 — зарядка електромобілів · зайняте</title></rect>
+<use href="#ico-g" x="864" y="734.5" width="14" height="14"/>
+<text class="lbl" x="892.0" y="741.5">К1-2</text></g>
+<g id="K1-3" class="busy"><rect class="spot y" x="861" y="707.4" width="46" height="22.399999999999977"><title>К1-3 · зайняте</title></rect>
+<text class="lbl" x="884.0" y="718.5999999999999">К1-3</text></g>
+<g id="K1-4" class="busy"><rect class="spot y" x="861" y="685.0" width="46" height="22.399999999999977"><title>К1-4 · зайняте</title></rect>
+<text class="lbl" x="884.0" y="696.2">К1-4</text></g>
+<g id="K1-5" class="busy"><rect class="spot y" x="861" y="662.6" width="46" height="22.399999999999977"><title>К1-5 · зайняте</title></rect>
+<text class="lbl" x="884.0" y="673.8">К1-5</text></g>
+<g id="K1-6" class="free"><rect class="spot y" x="861" y="640.2" width="46" height="22.399999999999977"><title>К1-6 · вільне</title></rect>
+<text class="lbl" x="884.0" y="651.4000000000001">К1-6</text></g>
+<g id="K1-7" class="free"><rect class="spot y" x="861" y="617.8" width="46" height="22.40000000000009"><title>К1-7 · вільне</title></rect>
+<text class="lbl" x="884.0" y="629.0">К1-7</text></g>
+<g id="K1-8" class="busy"><rect class="spot y" x="861" y="595.4" width="46" height="22.399999999999977"><title>К1-8 · зайняте</title></rect>
+<text class="lbl" x="884.0" y="606.5999999999999">К1-8</text></g>
+<g id="K1-9" class="busy"><rect class="spot y" x="861" y="573.0" width="46" height="22.399999999999977"><title>К1-9 · зайняте</title></rect>
+<text class="lbl" x="884.0" y="584.2">К1-9</text></g>
+<g id="K2-1" class="busy"><rect class="spot y" x="787" y="137" width="21" height="44"><title>К2-1 · зайняте</title></rect>
+<text class="lbl" x="797.5" y="159.0" transform="rotate(-90 797.5 159.0)">К2-1</text></g>
+<g id="K2-2" class="free"><rect class="spot y" x="766" y="137" width="21" height="44"><title>К2-2 · вільне</title></rect>
+<text class="lbl" x="776.5" y="159.0" transform="rotate(-90 776.5 159.0)">К2-2</text></g>
+<g id="K2-3" class="free"><rect class="spot b" x="737" y="137" width="29" height="44"><title>К2-3 — для людей з інвалідністю · вільне</title></rect>
+<use href="#ico-b" x="744.5" y="140" width="14" height="14"/>
+<text class="lbl" x="751.5" y="167.0" transform="rotate(-90 751.5 167.0)">К2-3</text></g>
+<g id="K2-4" class="busy"><rect class="spot b" x="698" y="137" width="29" height="44"><title>К2-4 — для людей з інвалідністю · зайняте</title></rect>
+<use href="#ico-b" x="705.5" y="140" width="14" height="14"/>
+<text class="lbl" x="712.5" y="167.0" transform="rotate(-90 712.5 167.0)">К2-4</text></g>
+<g id="K2-5" class="unknown"><rect class="spot y" x="677" y="137" width="21" height="44"><title>К2-5 · немає даних</title></rect>
+<text class="lbl" x="687.5" y="159.0" transform="rotate(-90 687.5 159.0)">К2-5</text></g>
+<g id="K2-6" class="busy"><rect class="spot y" x="656" y="137" width="21" height="44"><title>К2-6 · зайняте</title></rect>
+<text class="lbl" x="666.5" y="159.0" transform="rotate(-90 666.5 159.0)">К2-6</text></g>
+<g id="K3-1" class="busy"><rect class="spot y" x="553" y="556.0" width="47" height="22.5"><title>К3-1 · зайняте</title></rect>
+<text class="lbl" x="576.5" y="567.25">К3-1</text></g>
+<g id="K3-2" class="free"><rect class="spot y" x="553" y="578.5" width="47" height="22.5"><title>К3-2 · вільне</title></rect>
+<text class="lbl" x="576.5" y="589.75">К3-2</text></g>
+<g id="K3-3" class="busy"><rect class="spot y" x="553" y="601.0" width="47" height="22.5"><title>К3-3 · зайняте</title></rect>
+<text class="lbl" x="576.5" y="612.25">К3-3</text></g>
+<g id="K3-4" class="busy"><rect class="spot y" x="553" y="623.5" width="47" height="22.5"><title>К3-4 · зайняте</title></rect>
+<text class="lbl" x="576.5" y="634.75">К3-4</text></g>
+<g id="K3-5" class="busy"><rect class="spot y" x="553" y="646.0" width="47" height="22.5"><title>К3-5 · зайняте</title></rect>
+<text class="lbl" x="576.5" y="657.25">К3-5</text></g>
+<g id="K3-6" class="free"><rect class="spot b" x="553" y="668.5" width="47" height="29.5"><title>К3-6 — для людей з інвалідністю · вільне</title></rect>
+<use href="#ico-b" x="556" y="676.25" width="14" height="14"/>
+<text class="lbl" x="584.5" y="683.25">К3-6</text></g>
+<g class="walk"><title>Пішохідний прохід</title><rect x="861" y="753.75" width="46" height="7.5" fill="#8a8f96"/>
+<rect x="862.0" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="867.1" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="872.2" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="877.4" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="882.5" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="887.6" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="892.7" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="897.8" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+<rect x="902.9" y="754.75" width="3.1" height="5.5" fill="#fff"/>
+</g>
+<g class="walk"><title>Пішохідний прохід</title><rect x="727.75" y="137" width="8.5" height="44" fill="#8a8f96"/>
+<rect x="728.75" y="138.0" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="142.9" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="147.8" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="152.6" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="157.5" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="162.4" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="167.3" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="172.2" width="6.5" height="2.9" fill="#fff"/>
+<rect x="728.75" y="177.1" width="6.5" height="2.9" fill="#fff"/>
+</g>
+<g class="walk"><title>Пішохідний прохід</title><rect x="721.75" y="80" width="8.5" height="19" fill="#8a8f96"/>
+<rect x="722.75" y="81.0" width="6.5" height="2.9" fill="#fff"/>
+<rect x="722.75" y="85.7" width="6.5" height="2.9" fill="#fff"/>
+<rect x="722.75" y="90.5" width="6.5" height="2.9" fill="#fff"/>
+<rect x="722.75" y="95.2" width="6.5" height="2.9" fill="#fff"/>
+</g>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(930.5 850) rotate(0)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(930.5 680) rotate(0)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(930.5 470) rotate(0)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(930.5 260) rotate(0)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(785 118) rotate(270)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(690 118) rotate(270)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(534.5 250) rotate(180)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(534.5 450) rotate(180)"><title>Напрямок руху</title></polygon>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(534.5 650) rotate(180)"><title>Напрямок руху</title></polygon>
+<rect x="612" y="270" width="236" height="282" rx="10" fill="#fff" stroke="#dcd8cf"/>
+<text class="leg-h" x="626" y="304">13<tspan class="leg" font-weight="normal" dx="6">вільних з 58</tspan></text>
+<line x1="626" y1="320" x2="834" y2="320" stroke="#ece8e0"/>
+<g class="free"><rect class="spot" x="626" y="342" width="40" height="20" rx="2"/></g>
+<text class="leg" x="676" y="356">вільне — 13</text>
+<g class="busy"><rect class="spot" x="626" y="372" width="40" height="20" rx="2"/></g>
+<text class="leg" x="676" y="386">зайняте — 42</text>
+<g class="unknown"><rect class="spot" x="626" y="402" width="40" height="20" rx="2"/></g>
+<text class="leg" x="676" y="416">немає даних — 3</text>
+<g class="walk"><title>Пішохідний прохід</title><rect x="626" y="436" width="40" height="12" fill="#8a8f96"/>
+<rect x="627.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="632.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="637.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="642.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="647.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="652.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="657.0" y="437" width="3.0" height="10" fill="#fff"/>
+<rect x="662.0" y="437" width="3.0" height="10" fill="#fff"/>
+</g>
+<text class="leg" x="676" y="446">пішохідний прохід</text>
+<rect x="626" y="460" width="40" height="20" rx="2" fill="#8a8f96"/>
+<polygon class="arrow" points="-2,15 2,15 2,-4 6,-4 0,-15 -6,-4 -2,-4" fill="#fff" fill-opacity=".9" transform="translate(646 470) rotate(90)"><title>Напрямок руху</title></polygon>
+<text class="leg" x="676" y="474">напрямок руху</text>
+<use href="#ico-b" x="639" y="492" width="14" height="14"/><text class="leg" x="676" y="503">для людей з інвалідністю</text>
+<use href="#ico-g" x="639" y="516" width="14" height="14"/><text class="leg" x="676" y="527">зарядка електромобілів</text>
+</svg>

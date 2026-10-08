@@ -1,0 +1,10 @@
+# Розробка без справжньої камери: go2rtc сам генерує тестовий потік і віддає його як RTSP.
+# У порталі додайте камеру з адресою rtsp://go2rtc:8554/fake
+# go2rtc запускає ffmpeg лише на час запиту кадру, тож testsrc2 щоразу починається з того самого кадру
+# (воркер побачив би «потік завис»). Тому в кутку — «життя» з випадковим стартом: кадри відрізняються.
+streams:
+  fake: "exec:ffmpeg -hide_banner -re -f lavfi -i testsrc2=size=1280x720:rate=10 -f lavfi -i life=s=240x135:rate=10:mold=10 -filter_complex [0][1]overlay=W-w-20:H-h-20,format=yuv420p -c:v libx264 -preset ultrafast -tune zerolatency -g 10 -f rtsp {output}"
+rtsp:
+  listen: ":8554"
+api:
+  listen: ":1984"
