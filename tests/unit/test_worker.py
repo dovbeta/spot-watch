@@ -205,3 +205,11 @@ def test_detection_runs_less_often_than_polling(tmp_path, monkeypatch):
     loop.go2rtc.ok = False                   # збій камери — одразу quality 0, не чекаючи наступної детекції
     loop.tick()
     assert obs.get(1, 0).quality == 0
+
+
+def test_camera_loop_stops_and_joins(tmp_path):
+    loop, _ = make(tmp_path)
+    loop.start()
+    loop.stop()
+    loop.join(5)                 # join() не має ламатися об атрибут зупинки (Thread._stop)
+    assert not loop.is_alive()

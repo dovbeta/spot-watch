@@ -76,7 +76,7 @@ class CameraLoop(threading.Thread):
         self.repo, self.go2rtc, self.frames, self.cfg = repo, go2rtc, frames, cfg
         self.health = CameraHealth(cfg)
         self.on_missing_stream = on_missing_stream or (lambda: None)
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self._reference: np.ndarray | None = None
         self._reference_reset = bool(cam.get("reference_reset"))
         self.diagnose_fn = diagnose_fn
@@ -107,17 +107,17 @@ class CameraLoop(threading.Thread):
             self._reference_reset = True
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
 
     def run(self) -> None:
         log.info("camera %s: started (poll %.1fs)", self.cam_id, self.poll_s)
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             t0 = time.monotonic()
             try:
                 self.tick()
             except Exception:  # одна несправна камера не має зупиняти потік назавжди
                 log.exception("camera %s: tick failed", self.cam_id)
-            self._stop.wait(max(0.2, self.effective_poll_s - (time.monotonic() - t0)))
+            self._halt.wait(max(0.2, self.effective_poll_s - (time.monotonic() - t0)))
         log.info("camera %s: stopped", self.cam_id)
 
     def tick(self) -> None:
@@ -140,7 +140,7 @@ class CameraLoop(threading.Thread):
             verdict = self.health.on_frame(now, img)
             self._check_reference(now, img, jpeg, verdict.status)
             verdict = self.health.verdict(now)
-        if self._stop.is_set():
+        if self._halt.is_set():
             return  # камеру вимкнули/видалили під час кадру — статус уже виставив API
         self.repo.set_status(self.cam_id, verdict.status, verdict.reason,
                              verdict.detail if verdict.status != "online" else None)
@@ -391,6 +391,11 @@ class Worker:
         finally:
             for loop in self.loops.values():
                 loop.stop()
+            # дочекатися, поки потоки камер допрацюють поточний кадр: інакше процес завершується посеред
+            # інференсу, і ONNX Runtime падає (код 139 при docker stop)
+            deadline = time.monotonic() + 7  # docker stop чекає 10 с, потім SIGKILL
+            for loop in self.loops.values():
+                loop.join(max(0.1, deadline - time.monotonic()))
             listen.close()
             self.repo.close()
 
