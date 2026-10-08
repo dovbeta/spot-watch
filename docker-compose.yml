@@ -1,4 +1,6 @@
-# Smart Parking Occupancy — Фаза 1: go2rtc + PostgreSQL + worker + api.
+# Spot Watch: go2rtc + PostgreSQL (+ щоденний бекап) + worker + api.
+# Ім'я проєкту фіксоване: від нього залежать імена контейнерів і томів (spot_watch_pg-data), а не від теки.
+name: spot_watch
 # Розробка без камери:  docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 services:
   go2rtc:
@@ -43,12 +45,14 @@ services:
       - ./backups:/backups
 
   worker:
-    image: parking-occupancy:latest
+    image: spot-watch:latest
     build:
       context: .
       dockerfile: deploy/Dockerfile
     command: ["python", "-m", "occupancy.worker"]
     restart: unless-stopped
+    # детекція авто — найважча частина; на спільному з ANPR сервері обмежуємо її, щоб номери мали пріоритет
+    cpus: ${WORKER_CPUS:-2}
     depends_on:
       postgres: { condition: service_healthy }
       go2rtc: { condition: service_started }
@@ -60,9 +64,10 @@ services:
       - GO2RTC_URL=http://go2rtc:1984
       - SECRET_KEY=${SECRET_KEY:?задайте SECRET_KEY у .env (python -m occupancy.secretbox)}
       - WORKER_NAME=worker
+      - DETECTOR_THREADS=${DETECTOR_THREADS:-2}
 
   api:
-    image: parking-occupancy:latest
+    image: spot-watch:latest
     build:
       context: .
       dockerfile: deploy/Dockerfile

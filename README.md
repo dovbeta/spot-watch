@@ -1,4 +1,4 @@
-# Smart Parking Occupancy
+# Spot Watch
 
 Стан паркомісць двору ЖК за IP-камерами: вільне / зайняте / невідомо, схема двору, статистика.
 Архітектура і план — [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -12,7 +12,7 @@
 
 ```bash
 cp .env.example .env            # впишіть POSTGRES_PASSWORD і SECRET_KEY (як згенерувати — у файлі)
-docker compose up -d --build    # go2rtc + postgres + worker + api (+ щоденний бекап БД)
+docker compose up -d --build    # go2rtc + postgres + worker + api (+ щоденний бекап БД), проєкт spot_watch
 docker compose exec api python -m occupancy.auth add-user admin --role admin   # перший адміністратор
 # портал: http://localhost:8010   API docs: http://localhost:8010/docs (після входу)
 ```
@@ -24,7 +24,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 > Podman на Windows: `podman compose` не знаходить `deploy/Dockerfile`. Зберіть образ окремо
-> (`podman build -f deploy/Dockerfile -t parking-occupancy:latest .`), потім `podman compose ... up -d`.
+> (`podman build -f deploy/Dockerfile -t spot-watch:latest .`), потім `podman compose ... up -d`.
 > Після перезбирання контейнери треба перестворити (`up -d --force-recreate worker api`), `restart` бере старий образ.
 
 ## Як це працює (Фаза 1)
@@ -125,6 +125,32 @@ python scripts/fetch_model.py      # -> models/yolox_s.onnx; у контейне
 python scripts/gen_parking_scheme.py                          # -> parking_scheme.svg
 python scripts/gen_parking_scheme.py parking_demo.svg --demo
 ```
+
+## Деплой на прод
+
+Прод — сервер ANPR (`plate-gate`), окремий Compose-проєкт `spot_watch` у `~/spot_watch`, портал на порту 8010.
+Код їде архівом коміту (на сервері немає git), як і в plate-gate. Ціль — у `.deploy.env` (не в git):
+`DEPLOY_HOST=user@host`, `DEPLOY_KEY=~/.ssh/…`, `DEPLOY_DIR=spot_watch`.
+
+```bash
+scripts/deploy.sh --dry-run          # лише перевірки: що розгорнуто, чи не правили файли руками, що зміниться
+scripts/deploy.sh --init             # перше розгортання на чистий сервер
+scripts/deploy.sh                    # HEAD (має бути запушений)
+scripts/deploy.sh <commit>           # конкретний коміт або відкат
+```
+
+Кроки: коміт запушений → файли на сервері збігаються з `.deployed_commit` → staging → тестовий образ і **усі тести
+(unit + db) на базі `occupancy_test`** → `pg_dump` бази `occupancy` у `backups/*_predeploy.dump` → оновлення коду,
+build, `up -d` → перевірки (`/health`, 401 без входу, міграції, воркер живий і з моделлю, стан камер).
+Будь-яка помилка до перемикання — робоча версія не змінюється.
+
+`--init` додатково: створює теку, `.env` з випадковими `POSTGRES_PASSWORD`/`SECRET_KEY` (генеруються на сервері,
+нікуди не передаються), завантажує ваги моделі, запускає postgres. Першого адміністратора потім створюєте самі
+(команду скрипт виведе).
+
+**Процесор:** сервер спільний з ANPR, тому воркер обмежено `WORKER_CPUS=2` і `DETECTOR_THREADS=2` (`.env`).
+Якщо детекція не встигає (у журналі воркера кадри старіють), збільште інтервал опитування камер (10–15 с цілком
+достатньо: стан підтверджується 15–30 с), а не ліміт ядер.
 
 ## Розробка і тести
 

@@ -1,4 +1,4 @@
-# Smart Parking Occupancy — архітектурний документ MVP
+# Spot Watch — архітектурний документ MVP
 
 > Версія 1.0 · 2026-10-07 · Ролі: Solution Architect + CV/AI Engineer
 > Мета MVP: автоматично визначати стан кожного паркомісця у дворі ЖК за кількома IP-камерами, показувати його на схемі двору в реальному часі та накопичувати статистику.
@@ -592,7 +592,7 @@ flowchart LR
 ## 8. Структура проєкту
 
 ```
-parking_occupancy/
+spot-watch/
 ├── ARCHITECTURE.md
 ├── docker-compose.yml          # go2rtc, postgres, pg-backup, worker, api
 ├── configs/occupancy.yaml      # пороги, інтервали, модель

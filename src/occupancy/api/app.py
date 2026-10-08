@@ -47,7 +47,7 @@ WORKER_STALE_S = 30  # пульс воркера старший — статус
 repo.sync_spots(scheme.spots())  # перелік місць — зі схеми двору
 SCHEME_SVG = scheme.Scheme().build()
 
-app = FastAPI(title="Smart Parking Occupancy", version=__version__)
+app = FastAPI(title="Spot Watch", version=__version__)
 app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 
 

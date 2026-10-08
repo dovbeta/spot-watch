@@ -1,7 +1,7 @@
 [project]
-name = "parking-occupancy"
+name = "spot-watch"
 version = "0.1.0"
-description = "Smart Parking Occupancy: стан паркомісць двору ЖК за IP-камерами"
+description = "Spot Watch: стан паркомісць двору ЖК за IP-камерами"
 requires-python = ">=3.11"
 dependencies = [
   "numpy",
