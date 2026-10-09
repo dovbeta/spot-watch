@@ -10,7 +10,7 @@ T0 = datetime(2026, 10, 9, 11, 2, tzinfo=timezone.utc)
 
 def spot(number, state="free", kind="regular", enabled=True, age_s=1.0):
     return {"id": hash(number), "code": f"S{number}", "number": number, "kind": kind, "enabled": enabled,
-            "state": state, "since": "2026-10-09T10:00:00.000+00:00", "age_s": age_s}
+            "state": state, "since": "2026-10-09T10:00:00.000+00:00", "age_s": age_s, "evidence": []}
 
 
 CAMS = [{"enabled": True, "status": "online"}, {"enabled": True, "status": "offline"},
@@ -127,3 +127,61 @@ def test_plan_sent_when_wanted_and_throttled(monkeypatch):
     now[0] += timedelta(seconds=push.HEARTBEAT_S)
     p.tick()
     assert len(client.plans) == 2                            # версія збігається — план не потрібен
+
+
+# ---------- кадри на запит ----------
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+
+from occupancy.camera.frames import FrameStore  # noqa: E402
+
+SQ = [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]]
+
+
+class FrameRepo(FakeRepo):
+    def __init__(self):
+        super().__init__()
+        self.zones = {hash("1"): [{"zone_id": 1, "camera_id": 7, "camera_name": "Двір", "polygon": SQ, "weight": 1.0}],
+                      hash("2"): [{"zone_id": 2, "camera_id": 8, "camera_name": "Ворота", "polygon": SQ, "weight": 1.0}]}
+
+    def spot_zones(self, spot_id):
+        return self.zones.get(spot_id, [])
+
+
+class FrameClient:
+    def __init__(self):
+        self.frames, self.failures = [], []
+
+    def put_frame(self, request_id, jpeg, captured_at):
+        self.frames.append((request_id, jpeg, captured_at))
+
+    def fail_frame(self, request_id, reason):
+        self.failures.append((request_id, reason))
+
+
+@pytest.fixture
+def responder(tmp_path):
+    store = FrameStore(tmp_path)
+    store.latest_path(7).parent.mkdir(parents=True)
+    ok, buf = cv2.imencode(".jpg", np.full((360, 640, 3), 128, np.uint8))
+    store.latest_path(7).write_bytes(buf.tobytes())        # камера 8 кадру не має
+    return push.FrameResponder(FrameRepo(), store, FrameClient(), clock=lambda: T0)
+
+
+def test_frame_for_spot(responder):
+    responder.handle({"id": "r1", "spot": "S1"})
+    (rid, jpeg, taken), = responder.client.frames
+    assert rid == "r1" and jpeg.startswith(b"\xff\xd8") and taken.endswith("+00:00")
+
+
+@pytest.mark.parametrize("code,reason", [("S99", "unknown_spot"), ("SК1-3", "no_view"), ("S2", "camera_offline")])
+def test_frame_failures(responder, code, reason):
+    responder.handle({"id": "r1", "spot": code})
+    assert responder.client.failures == [("r1", reason)] and responder.client.frames == []
+
+
+def test_frames_rate_limited(responder):
+    for i in range(push.FRAMES_PER_MIN + 2):
+        responder.handle({"id": f"r{i}", "spot": "S1"})
+    assert len(responder.client.frames) == push.FRAMES_PER_MIN
+    assert [r for _, r in responder.client.failures] == ["rate_limited"] * 2

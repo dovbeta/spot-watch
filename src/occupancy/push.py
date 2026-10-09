@@ -4,6 +4,8 @@
 зі знімком стану при кожній зміні і не рідше разу на HEARTBEAT_S (тоді знімок править і за «живий»).
 Кадрів і номерів авто знімок не містить — лише місця, їхній стан і скільки камер на зв'язку. План двору
 (PNG тієї ж схеми, що в порталі й боті) надсилається окремо — коли Домовик попросить, бо в нього стара версія.
+Кадр місця — лише на запит мешканця: окремий потік тримає вихідний long-poll, забирає запити «кадр місця N»
+і відповідає обрізаним кадром з контуром зони, як бот Spot Watch. Нічого іншого на прохання Домовика не робить.
 Контракт — docs/yard-parking.md у репозиторії Домовика.
 
 Запуск:  python -m occupancy.push   (DOMOVYK_URL, DOMOVYK_YARD_TOKEN — з `npm run yard:token` Домовика;
@@ -19,10 +21,13 @@ import signal
 import threading
 import urllib.error
 import urllib.request
+from collections import deque
 from datetime import datetime, timezone
 
+from occupancy.camera.frames import FrameStore
+
 from occupancy import live
-from occupancy.bot import effective_state, plan_png, plan_svg
+from occupancy.bot import effective_state, plan_png, plan_svg, render_spot
 from occupancy.config import load_config
 from occupancy.store.repo import Repo
 
@@ -34,6 +39,9 @@ MAX_BACKOFF_S = 60
 PLAN_MIN_S = 10      # план (~100–200 КБ) — не частіше; між ними Домовик показує попередній
 SNAPSHOT_PATH = "/integrations/yard/v1/snapshot"
 PLAN_PATH = "/integrations/yard/v1/plan"
+FRAMES_PATH = "/integrations/yard/v1/frame-requests"
+POLL_S = 25          # long-poll запитів кадрів; Домовик тримає його не довше 25 с
+FRAMES_PER_MIN = 30  # більше кадрів за хвилину не віддаємо, хоч би що просив Домовик
 
 
 class PushError(Exception):
@@ -84,19 +92,35 @@ class Domovyk:
 
     def put_snapshot(self, snapshot: dict) -> dict:
         """Відповідь Домовика: {"ok": true, "planWanted": bool}."""
-        return json.loads(self._put(SNAPSHOT_PATH, json.dumps(snapshot, ensure_ascii=False).encode(),
-                                    {"Content-Type": "application/json"}) or b"{}")
+        return json.loads(self._request("PUT", SNAPSHOT_PATH, json.dumps(snapshot, ensure_ascii=False).encode(),
+                                        {"Content-Type": "application/json"}) or b"{}")
 
     def put_plan(self, version: str, png: bytes) -> None:
-        self._put(PLAN_PATH, png, {"Content-Type": "image/png", "X-Plan-Version": version})
+        self._request("PUT", PLAN_PATH, png, {"Content-Type": "image/png", "X-Plan-Version": version})
 
-    def _put(self, path: str, body: bytes, headers: dict) -> bytes:
-        req = urllib.request.Request(self.base + path, method="PUT", data=body,
+    def frame_requests(self, wait_s: int) -> list[dict]:
+        """[{"id": …, "spot": код місця}] — нові запити кадрів; порожньо, якщо за wait_s нічого не надійшло."""
+        body = self._request("GET", f"{FRAMES_PATH}?wait={wait_s}", None, {}, timeout=wait_s + 15)
+        return json.loads(body or b"{}").get("requests", [])
+
+    def put_frame(self, request_id: str, jpeg: bytes, captured_at: str | None) -> None:
+        headers = {"Content-Type": "image/jpeg", **({"X-Frame-Captured-At": captured_at} if captured_at else {})}
+        self._request("PUT", f"{FRAMES_PATH}/{request_id}", jpeg, headers, gone_ok=True)
+
+    def fail_frame(self, request_id: str, reason: str) -> None:
+        self._request("POST", f"{FRAMES_PATH}/{request_id}/fail", json.dumps({"reason": reason}).encode(),
+                      {"Content-Type": "application/json"}, gone_ok=True)
+
+    def _request(self, method: str, path: str, body: bytes | None, headers: dict, timeout: float = 30,
+                 gone_ok: bool = False) -> bytes:
+        req = urllib.request.Request(self.base + path, method=method, data=body,
                                      headers={**headers, "Authorization": f"Bearer {self.token}"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
+            if gone_ok and e.code == 410:   # мешканець уже не чекає кадру — повторювати нічого
+                return b""
             detail = e.read(300).decode("utf-8", "replace")
             raise PushError(f"HTTP {e.code}: {detail}") from None
         except (urllib.error.URLError, OSError) as e:  # у тексті немає токена — лише причина
@@ -166,6 +190,75 @@ class Pusher:
             self.stop_event.wait(wait)
 
 
+class FrameFailure(Exception):
+    """Причина, яку Домовик перекладе мешканцю: unknown_spot, no_view, camera_offline, rate_limited."""
+
+
+class FrameResponder:
+    """Відповідає на запити кадрів з Домовика: місце за кодом → найкраща камера → кадр з контуром зони."""
+
+    def __init__(self, repo, frames: FrameStore, client: Domovyk, clock=None):
+        self.repo, self.frames, self.client = repo, frames, client
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.recent: deque[datetime] = deque()
+        self.stop_event = threading.Event()
+
+    def stop(self, *_):
+        self.stop_event.set()
+
+    def render(self, code: str) -> tuple[bytes, str | None]:
+        spot = next((s for s in self.repo.occupancy_current() if s["code"] == code), None)
+        if spot is None:
+            raise FrameFailure("unknown_spot")
+        alive, _ = live.worker_alive(self.repo)
+        v = live.spot_views(self.repo, self.frames, spot["id"])
+        if not v or not v["views"]:
+            raise FrameFailure("no_view")
+        state = effective_state(v["spot"], alive)
+        for view in v["views"]:
+            if view["frame_age_s"] is None:
+                continue
+            path = self.frames.latest_path(view["camera_id"])
+            try:
+                jpeg = render_spot(path.read_bytes(), view["polygon"], state)
+                taken = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+            except (OSError, ValueError) as e:   # файл саме замінюють чи битий — пробуємо наступну камеру
+                log.warning("camera %s frame: %s", view["camera_id"], e)
+                continue
+            return jpeg, taken
+        raise FrameFailure("camera_offline")
+
+    def handle(self, request: dict) -> None:
+        now = self.clock()
+        while self.recent and (now - self.recent[0]).total_seconds() > 60:
+            self.recent.popleft()
+        try:
+            if len(self.recent) >= FRAMES_PER_MIN:
+                raise FrameFailure("rate_limited")
+            self.recent.append(now)
+            jpeg, taken = self.render(str(request.get("spot", "")))
+        except FrameFailure as e:
+            self.client.fail_frame(request["id"], str(e))
+            return
+        self.client.put_frame(request["id"], jpeg, taken)
+
+    def run(self) -> None:
+        failures = 0
+        while not self.stop_event.is_set():
+            try:
+                for request in self.client.frame_requests(POLL_S):
+                    self.handle(request)
+                failures = 0
+            except PushError as e:
+                failures += 1
+                wait = min(MAX_BACKOFF_S, CHECK_S * 2 ** min(failures, 5))
+                (log.warning if failures <= 3 else log.debug)("кадри, Домовик: %s (повтор через %s с)", e, wait)
+                self.stop_event.wait(wait)
+            except Exception:
+                log.exception("запит кадру")
+                self.stop_event.wait(MAX_BACKOFF_S)
+
+
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -178,10 +271,18 @@ def main() -> None:
         stop.wait()
         return
     cfg = load_config()
-    pusher = Pusher(Repo(cfg["database_url"], max_size=2),
-                    Domovyk(os.environ.get("DOMOVYK_URL", "https://domovyk.co.ua"), token))
-    signal.signal(signal.SIGTERM, pusher.stop)
-    signal.signal(signal.SIGINT, pusher.stop)
+    repo = Repo(cfg["database_url"], max_size=3)
+    client = Domovyk(os.environ.get("DOMOVYK_URL", "https://domovyk.co.ua"), token)
+    pusher = Pusher(repo, client)
+    responder = FrameResponder(repo, FrameStore(cfg["data_dir"]), client)
+
+    def stop_all(*_):
+        pusher.stop()
+        responder.stop()
+
+    signal.signal(signal.SIGTERM, stop_all)
+    signal.signal(signal.SIGINT, stop_all)
+    threading.Thread(target=responder.run, name="frames", daemon=True).start()
     pusher.run()
 
 
