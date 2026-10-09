@@ -35,6 +35,7 @@ from occupancy.camera.rtsp import mask_url, scrub, validate_rtsp_url
 from occupancy.config import load_config
 from occupancy.secretbox import SecretBox
 from occupancy.store.repo import Repo, ZonesConflict
+from occupancy.review import review as review_zones
 from occupancy.zones import MAX_ZONES, clean_polygon
 
 cfg = load_config()
@@ -874,3 +875,18 @@ def gt_label_frame(label_id: int, camera_id: int, _: dict = Depends(require("ope
     if not p.exists():
         raise HTTPException(404, "Кадру немає")
     return FileResponse(p, media_type="image/jpeg")
+
+
+# ---------- перевірка розмітки ----------
+@app.get("/api/cameras/{camera_id}/review")
+def zones_review(camera_id: int, days: float = Query(7, gt=0, le=30), _: dict = Depends(require("operator"))):
+    """Що не так із розміткою камери за останні days діб: статистика зон і підказки (див. occupancy/review.py)."""
+    _get_cam(camera_id)
+    cz = repo.camera_zones(camera_id)
+    d = repo.review_data(camera_id, days)
+    zones = [{"zone_id": z["id"], "spot_id": z["spot_id"], "number": z["number"], "polygon": z["polygon"],
+              "weight": z["weight"], "other_cameras": z["spot_id"] in d["other_spots"]} for z in cz["zones"]]
+    r = review_zones(zones, d["footprints"], d["samples"])
+    spot_of = {z["id"]: z["spot_id"] for z in cz["zones"]}
+    return {"days": days, "since": d["since"], "moments": d["moments"], "version": cz["version"],
+            "zones": {str(spot_of[k]): v for k, v in r["zones"].items()}, "suggestions": r["suggestions"]}

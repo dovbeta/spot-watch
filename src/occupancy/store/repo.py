@@ -463,6 +463,47 @@ class Repo:
         return self._one("SELECT count(*) AS n FROM ground_truth_label"
                          " WHERE (ts AT TIME ZONE %s)::date = (now() AT TIME ZONE %s)::date", (tz, tz))["n"]
 
+    # ---------- перевірка розмітки ----------
+    def record_review(self, camera_id: int, footprints: list[tuple], zones: list[tuple]) -> None:
+        """footprints: [(zone_ids, x0, y0, x1, y1, score)] нормалізовані; zones: [(zone_id, p_hat, quality, occluded)]."""
+        with self.pool.connection() as c, c.transaction():
+            with c.cursor() as cur:
+                if footprints:
+                    cur.executemany("INSERT INTO footprint_sample(ts, camera_id, zone_ids, x0, y0, x1, y1, score)"
+                                    " VALUES (now(), %s, %s, %s, %s, %s, %s, %s)",
+                                    [(camera_id, list(f[0]), *f[1:]) for f in footprints])
+                if zones:
+                    # зону могли видалити з розмітки, поки воркер рахував, — такі пропускаємо
+                    cur.executemany("INSERT INTO zone_sample(ts, zone_id, p_hat, quality, occluded)"
+                                    " SELECT now(), %s, %s, %s, %s WHERE EXISTS"
+                                    " (SELECT 1 FROM observation_zone WHERE id = %s)",
+                                    [(z[0], z[1], z[2], z[3], z[0]) for z in zones])
+
+    def prune_review(self, keep_days: int) -> None:
+        with self.pool.connection() as c:
+            c.execute("DELETE FROM footprint_sample WHERE ts < now() - %s * interval '1 day'", (keep_days,))
+            c.execute("DELETE FROM zone_sample WHERE ts < now() - %s * interval '1 day'", (keep_days,))
+
+    def review_data(self, camera_id: int, days: float) -> dict:
+        """Вибірка камери за останні days діб для «Перевірки розмітки»."""
+        with self.pool.connection() as c:
+            fps = c.execute("SELECT zone_ids, x0, y0, x1, y1 FROM footprint_sample"
+                            " WHERE camera_id=%s AND ts > now() - %s * interval '1 day'", (camera_id, days)).fetchall()
+            zs = c.execute("SELECT s.zone_id, s.p_hat, s.quality, s.occluded FROM zone_sample s"
+                           " JOIN observation_zone z ON z.id = s.zone_id"
+                           " WHERE z.camera_id=%s AND s.ts > now() - %s * interval '1 day'", (camera_id, days)).fetchall()
+            span = c.execute(f"SELECT {iso('min(s.ts)')} AS since, count(DISTINCT s.ts) AS moments"
+                             " FROM zone_sample s JOIN observation_zone z ON z.id = s.zone_id"
+                             " WHERE z.camera_id=%s AND s.ts > now() - %s * interval '1 day'",
+                             (camera_id, days)).fetchone()
+            other = {r["spot_id"] for r in c.execute(
+                "SELECT DISTINCT spot_id FROM observation_zone WHERE camera_id <> %s", (camera_id,)).fetchall()}
+        samples: dict[int, list[tuple]] = {}
+        for r in zs:
+            samples.setdefault(r["zone_id"], []).append((r["p_hat"], r["quality"], r["occluded"]))
+        return {"footprints": [{"zone_ids": r["zone_ids"], "box": (r["x0"], r["y0"], r["x1"], r["y1"])} for r in fps],
+                "samples": samples, "since": span["since"], "moments": span["moments"], "other_spots": other}
+
     # ---------- стан камер (пише воркер) ----------
     def record_frame(self, camera_id: int, w: int, h: int) -> None:
         with self.pool.connection() as c:

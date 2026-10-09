@@ -68,7 +68,8 @@ class Observations:
 class CameraLoop(threading.Thread):
     def __init__(self, cam: dict, url: str, repo: Repo, go2rtc: Go2rtc, frames: FrameStore, cfg: dict,
                  on_missing_stream=None, diagnose_fn=diagnose, detector: YoloxDetector | None = None,
-                 zones_fn=None, observations: Observations | None = None, ecfg: dict | None = None):
+                 zones_fn=None, observations: Observations | None = None, ecfg: dict | None = None,
+                 rcfg: dict | None = None):
         super().__init__(name=f"cam-{cam['id']}", daemon=True)
         self.cam_id = cam["id"]
         self.url = url
@@ -87,6 +88,8 @@ class CameraLoop(threading.Thread):
         self.smoother = ZoneSmoother(ecfg["ema_alpha"]) if ecfg else None
         self._history: list[list] = []        # детекції кількох попередніх кадрів (фільтр рухомих авто)
         self._next_detect = 0.0               # детекція рідша за опитування: кадр — для здоров'я камери
+        self.rcfg = rcfg                      # вибірка для «Перевірки розмітки» (None — не збираємо)
+        self._next_review = 0.0
 
     @property
     def effective_poll_s(self) -> float:
@@ -175,8 +178,16 @@ class CameraLoop(threading.Thread):
         self._history = (self._history + [dets])[-c["moving_history"]:]
         mean = self.health.last_exposure[0] if self.health.last_exposure else 128
         q_camera = c["night_quality"] if mean < c["night_mean"] else 1.0  # ніч: детектор частіше пропускає
-        ev = zone_evidence(zones, still, w, h, q_camera, c)
+        owners: list[set[int]] = []
+        ev = zone_evidence(zones, still, w, h, q_camera, c, owners)
         p_hat = self.smoother.update(ev)
+        if self.rcfg and now_m >= self._next_review:
+            self._next_review = now_m + self.rcfg["sample_s"]
+            fr = c["footprint"]
+            fps = [(sorted(owners[i]), d.x0 / w, (d.y1 - (d.y1 - d.y0) * fr) / h, d.x1 / w, d.y1 / h, d.score)
+                   for i, d in enumerate(still)]
+            self.repo.record_review(self.cam_id, fps, [(z.zone_id, p_hat[z.zone_id], ev[z.zone_id].quality,
+                                                         ev[z.zone_id].occluded) for z in zones])
         for z in zones:
             self.observations.put(self.cam_id, z, p_hat[z.zone_id], ev[z.zone_id].quality, t)
         kept = {id(d) for d in still}
@@ -330,7 +341,8 @@ class Worker:
                 loop = CameraLoop(cam, url, self.repo, self.go2rtc, self.frames, self.cam_cfg,
                                   on_missing_stream=self._sync_now.set, detector=self.detector,
                                   zones_fn=lambda cid: self.zones.get(cid, []),
-                                  observations=self.observations, ecfg=self.cfg["evidence"])
+                                  observations=self.observations, ecfg=self.cfg["evidence"],
+                                  rcfg=self.cfg.get("review"))
                 self.loops[cid] = loop
                 loop.start()
         known = {c["id"] for c in cams}
@@ -375,6 +387,8 @@ class Worker:
                         minute = int(time.time() // 60)
                         if minute != last_sample:  # знімок двору для статистики — раз на хвилину
                             self.repo.record_sample()
+                            if minute % 1440 == 0 or last_sample is None:  # раз на добу — стара вибірка
+                                self.repo.prune_review(self.cfg.get("review", {}).get("keep_days", 30))
                             last_sample = minute
                     except Exception:
                         log.exception("fusion failed")

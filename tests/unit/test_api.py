@@ -115,7 +115,8 @@ class FakeRepo:
         if cid not in self.cams:
             return None
         return {"version": self.zones_version.get(cid, 0),
-                "zones": [dict(z) for (c, _), z in sorted(self.zones.items()) if c == cid]}
+                "zones": [{"id": i, "number": str(z["spot_id"]), **z}
+                          for i, ((c, _), z) in enumerate(sorted(self.zones.items()), 1) if c == cid]}
 
     def save_zones(self, cid, version, zones):
         from occupancy.store.repo import ZonesConflict
@@ -180,6 +181,13 @@ class FakeRepo:
 
     def labels_today(self, tz):
         return len(getattr(self, "gt", []))
+
+    def review_data(self, cid, days):
+        self.review_args = (cid, days)
+        box = (0.12, 0.26, 0.28, 0.4)                                   # колеса нижче зони SQ
+        return {"footprints": [{"zone_ids": [1], "box": box}] * 30,
+                "samples": {1: [(0.9, 1.0, 0.0)] * 400}, "since": "2026-10-01T10:00:00.000+00:00",
+                "moments": 400, "other_spots": set()}
 
     def workers(self):
         return [{"name": "worker", "age_s": self.worker_age}]
@@ -454,3 +462,18 @@ def test_accuracy_task_label_and_report(api):
     assert rep["confusion"]["free"]["occupied"] == 1 and rep["confusion"]["occupied"]["occupied"] == 1
     assert rep["cameras"][0]["accuracy"] == 0.5 and rep["spots"][0]["number"] == "12"
     assert rep["day"]["labels"] == 2 and rep["errors"][0]["state"] == "free"
+
+
+def test_zones_review(api):
+    _, r, client = api
+    a, v = client("admin"), client("view")
+    a.post("/api/cameras", json=CAM)
+    a.put("/api/cameras/1/zones", json={"version": 0, "zones": [{"spot_id": 12, "polygon": SQ}]})
+    assert v.get("/api/cameras/1/review").status_code == 403
+    d = a.get("/api/cameras/1/review?days=7").json()
+    assert r.review_args == (1, 7) and d["moments"] == 400 and d["version"] == 1
+    assert d["zones"]["12"]["footprints"] == 30
+    s = d["suggestions"][0]
+    assert s["kind"] == "shift" and s["spot_id"] == 12 and len(s["action"]["polygon"]) == 4
+    assert a.get("/api/cameras/1/review?days=90").status_code == 422
+    assert a.get("/api/cameras/9/review").status_code == 404

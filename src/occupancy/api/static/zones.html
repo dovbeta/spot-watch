@@ -29,6 +29,12 @@
           text-anchor:middle; dominant-baseline:central; pointer-events:none; }
   .zlbl.sel { fill:#ffcc00; }
   .vx { fill:#ffcc00; stroke:#000; vector-effect:non-scaling-stroke; stroke-width:1.5; cursor:grab; }
+  .proposal { fill:rgba(217,70,239,.12); stroke:#d946ef; vector-effect:non-scaling-stroke; stroke-width:2.5; stroke-dasharray:7 5; pointer-events:none; }
+  .rv-list { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .rv-list li { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
+  .rv-list li.warn { border-color:color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .rv-list li.on { border-color:#d946ef; }
+  .rv-list .row { margin-top:6px; }
   .draft { fill:rgba(255,204,0,.15); stroke:#ffcc00; vector-effect:non-scaling-stroke; stroke-width:2; stroke-dasharray:6 4; pointer-events:none; }
   .draft-vx { fill:#fff; stroke:#000; vector-effect:non-scaling-stroke; stroke-width:1.5; pointer-events:none; }
   .draft-vx.first { fill:#ffcc00; }
@@ -143,6 +149,17 @@
         </div>
       </div>
 
+      <div class="card" id="reviewCard">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">Перевірка розмітки</h2>
+          <select id="rvDays" title="За який період аналізувати">
+            <option value="1">доба</option><option value="7" selected>7 днів</option><option value="30">30 днів</option>
+          </select>
+        </div>
+        <p class="hint" id="rvMeta" style="margin:6px 0 0">завантаження…</p>
+        <ul class="rv-list" id="rvList"></ul>
+      </div>
+
       <div class="card" id="spotCard" hidden>
         <h2>Місце <span id="spNum"></span></h2>
         <dl class="kv" id="spInfo"></dl>
@@ -179,7 +196,8 @@ let cursor = null;              // позиція курсора при малю
 let drag = null;                // {kind:'vertex'|'move', i, start, orig}
 let undoStack = [], redoStack = [];
 let canEdit = false, W = 1, H = 1, svg = null, closedAt = 0;
-let live = null, liveTimer = null, imgEl = null;   // live — останні детекції воркера (/detections)
+let live = null, liveTimer = null, imgEl = null;
+let rv = null, proposal = null;                   // «Перевірка розмітки»: звіт і показаний запропонований контур   // live — останні детекції воркера (/detections)
 const FOOTPRINT = 0.4;  // як evidence.footprint у configs/default.yaml
 
 const say = (text, kind) => { $('msg').textContent = text || ''; $('msg').className = 'msg' + (kind ? ' ' + kind : ''); };
@@ -263,6 +281,7 @@ function setMode(m) {
 
 function select(id) {
   if (mode === 'row-pick' && selected != null && id != null) return pickRowEnd(id);
+  if (id !== selected) proposal = null;   // підказка стосувалась іншого місця
   selected = id;
   draft = [];
   // нове місце без зони — одразу малюємо; з зоною — правимо
@@ -352,6 +371,7 @@ function renderOverlay() {
     const t = el('text', { x: cx * W, y: cy * H, class: 'zlbl' + (id === selected ? ' sel' : ''), 'font-size': 14 * s }, svg);
     t.textContent = spotLabel(id) + (e ? ` · ${e.p_hat.toFixed(2)}` : '');
   }
+  if (proposal) el('polygon', { points: pts(proposal), class: 'proposal' }, svg);
   const z = zones.get(selected);
   if (z && canEdit && mode === 'idle') {
     z.polygon.forEach(([x, y], i) => el('circle', { cx: x * W, cy: y * H, r: 6 * s, class: 'vx', 'data-vi': i }, svg));
@@ -387,6 +407,12 @@ function renderSide() {
     ['На цій камері', z ? `зона, ${z.polygon.length} вершин` : 'зони немає'],
     ['Також видно на', others.length ? others : 'жодній іншій камері'],
   ];
+  const st = rv && z && rv.zones[s.id];
+  if (st && st.samples) {
+    rows.push([`За ${rv.days} дн.`, [`зайнято ${pctTxt(st.occupied)}`, `невпевнено ${pctTxt(st.uncertain)}`,
+      `закрито ${pctTxt(st.occluded)}`, st.inside != null ? `колеса в зоні ${pctTxt(st.inside)}` : null,
+      st.straddle ? `на межі ${pctTxt(st.straddle)}` : null].filter(Boolean).join(' · ')]);
+  }
   $('spInfo').replaceChildren(...rows.flatMap(([k, v]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = k;
@@ -432,7 +458,7 @@ function renderMode() {
   st.classList.toggle('draw', drawing);
 }
 
-function refresh() { renderOverlay(); renderPlan(); renderSide(); renderMode(); }
+function refresh() { renderOverlay(); renderPlan(); renderSide(); renderMode(); if (rv) renderReview(); }
 
 // ---------- взаємодія з кадром ----------
 function pos(e) {
@@ -615,6 +641,83 @@ async function loadZones() {
   undoStack = []; redoStack = [];
 }
 
+// ---------- перевірка розмітки ----------
+const pctTxt = v => v == null ? '—' : Math.round(v * 100) + ' %';
+const RV_HIDE = `zones-review-hidden-${camId}`;
+const hidden = () => { try { return new Set(JSON.parse(localStorage.getItem(RV_HIDE) || '[]')); } catch { return new Set(); } };
+const rvKey = s => `${s.zone_id}:${s.kind}`;
+
+async function loadReview() {
+  try { rv = await api(`/api/cameras/${camId}/review?days=${$('rvDays').value}`); }
+  catch (err) { $('rvMeta').textContent = err.message; return; }
+  renderReview();
+  renderSide();
+}
+
+function renderReview() {
+  const since = rv.since ? new Date(rv.since).toLocaleString('uk-UA', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : null;
+  const hide = hidden();
+  const list = rv.suggestions.filter(s => !hide.has(rvKey(s)));
+  $('rvMeta').textContent = !rv.moments
+    ? 'Даних ще немає: детектор записує, що бачить у зонах, раз на 2 хв. Перші висновки — приблизно за добу.'
+    : `Дані з ${since} (${rv.moments} вибірок). ` + (list.length ? `Підказок: ${list.length}.`
+      : rv.suggestions.length ? 'Решту підказок приховано.' : 'Проблем не знайдено.')
+      + (rv.moments < 360 ? ' Даних ще мало — висновки точнішатимуть із часом.' : '');
+  $('rvList').replaceChildren(...list.map(s => {
+    const li = document.createElement('li');
+    li.className = s.severity + (proposal && s.action && s.action.polygon === proposal ? ' on' : '');
+    const t = document.createElement('div');
+    const done = isApplied(s);
+    t.textContent = s.text + (done ? ' — застосовано, не збережено.' : '');
+    const row = document.createElement('div');
+    row.className = 'row';
+    const btn = (label, fn, cls = '') => { const b = document.createElement('button'); b.className = 'btn sm ' + cls; b.textContent = label; b.onclick = fn; row.appendChild(b); };
+    btn('Показати', () => showSuggestion(s));
+    if (canEdit && s.action && zones.has(s.spot_id) && !done) btn('Прийняти', () => acceptSuggestion(s), 'primary');
+    btn('Сховати', () => {
+      const h = hidden(); h.add(rvKey(s));
+      try { localStorage.setItem(RV_HIDE, JSON.stringify([...h])); } catch {}
+      if (proposal && s.action && s.action.polygon === proposal) proposal = null;
+      renderReview(); renderOverlay();
+    });
+    li.append(t, row);
+    return li;
+  }));
+}
+
+// підказку вже застосовано в редакторі (але звіт ще про стару геометрію — до збереження)
+function isApplied(s) {
+  const z = zones.get(s.spot_id);
+  if (!z || !s.action) return false;
+  return s.action.polygon ? JSON.stringify(z.polygon) === JSON.stringify(s.action.polygon) : z.weight === s.action.weight;
+}
+
+function showSuggestion(s) {
+  selected = s.spot_id;
+  proposal = s.action && s.action.polygon || null;
+  setMode('idle');
+  renderReview();
+}
+
+function acceptSuggestion(s) {
+  const z = zones.get(s.spot_id);
+  if (!z) return;
+  if (s.action.polygon) {
+    const err = polygonError(s.action.polygon);
+    if (err) { say(`Місце ${s.number}: ${err}`, 'bad'); return; }
+    commit(() => { z.polygon = s.action.polygon.map(p => p.slice()); });
+  } else if (s.action.weight != null) {
+    commit(() => { z.weight = s.action.weight; });
+  }
+  proposal = null;
+  selected = s.spot_id;
+  say(`Місце ${s.number}: підказку застосовано — перевірте й натисніть «Зберегти».`, 'ok');
+  renderReview();
+  setMode('idle');
+}
+
+$('rvDays').onchange = loadReview;
+
 async function load() {
   try {
     cam = await api(`/api/cameras/${camId}`);
@@ -640,6 +743,7 @@ async function load() {
   loadImage();
   refresh();
   systemBanner($('banner'));
+  loadReview();
 }
 
 // ---------- кнопки ----------
@@ -705,6 +809,7 @@ $('save').onclick = async () => {
     saved = snapshot();
     await loadSpots();
     say(`Збережено: ${zones.size} зон`, 'ok');
+    loadReview();
   } catch (err) { say(err.message, 'bad'); }
   refresh();
 };

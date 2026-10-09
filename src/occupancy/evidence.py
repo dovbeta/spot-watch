@@ -99,8 +99,9 @@ def stationary(dets: list[Detection], history: list[list[Detection]], w: int, h:
 
 
 def zone_evidence(zones: list[Zone], dets: list[Detection], w: int, h: int, q_camera: float,
-                  cfg: dict) -> dict[int, ZoneEvidence]:
-    """Докази за один кадр: {zone_id: ZoneEvidence}. dets — уже відфільтровані (лише нерухомі)."""
+                  cfg: dict, owners: list | None = None) -> dict[int, ZoneEvidence]:
+    """Докази за один кадр: {zone_id: ZoneEvidence}. dets — уже відфільтровані (лише нерухомі).
+    owners (якщо передано) заповнюється зонами кожного авто: [set(zone_id), …] у порядку dets."""
     geo = {z.zone_id: to_px(z, w, h) for z in zones}
     area = {zid: polygon_area(g) for zid, g in geo.items()}
     fp = [footprint(d, cfg["footprint"]) for d in dets]
@@ -113,6 +114,8 @@ def zone_evidence(zones: list[Zone], dets: list[Detection], w: int, h: int, q_ca
         owner.append(zs)
         for zid in zs:
             assigned[zid].append(i)
+    if owners is not None:
+        owners[:] = owner
     out = {}
     for z in zones:
         zid = z.zone_id

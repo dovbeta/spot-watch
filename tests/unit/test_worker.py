@@ -1,4 +1,5 @@
 """Цикл камери воркера з підміненими go2rtc, БД і прямою діагностикою."""
+import pytest
 from pathlib import Path
 
 import cv2
@@ -213,3 +214,24 @@ def test_camera_loop_stops_and_joins(tmp_path):
     loop.stop()
     loop.join(5)                 # join() не має ламатися об атрибут зупинки (Thread._stop)
     assert not loop.is_alive()
+
+
+def test_review_sample_is_recorded_not_on_every_detection(tmp_path, monkeypatch):
+    zones = [Zone(1, 11, [[0, 0.5], [0.5, 0.5], [0.5, 1], [0, 1]])]
+    car = Detection(5, 20, 60, 70, 0.9, "car")
+    loop, _ = detecting_loop(tmp_path, [car], zones)
+    loop.rcfg = {"sample_s": 120}
+    rec = []
+    loop.repo.record_review = lambda cid, fps, zs: rec.append((cid, fps, zs))
+    t = [0.0]
+    monkeypatch.setattr("occupancy.worker.time.monotonic", lambda: t[0])
+    for _ in range(4):                       # 4 детекції за 9 с — одна вибірка
+        loop.tick()
+        t[0] += 3
+    assert len(rec) == 1
+    cid, fps, zs = rec[0]
+    assert cid == 3 and zs[0][0] == 1 and fps == []        # перша детекція: авто ще «нове» (не нерухоме)
+    t[0] += 120
+    loop.tick()
+    fps = rec[-1][1]
+    assert len(rec) == 2 and fps[0][0] == [1] and fps[0][4] == pytest.approx(70 / 72)   # низ footprint = низ рамки

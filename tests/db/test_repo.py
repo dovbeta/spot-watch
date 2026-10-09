@@ -15,7 +15,7 @@ def repo():
     r = Repo(DSN, max_size=2)
     with r.pool.connection() as c:
         c.execute("TRUNCATE camera, camera_status_event, worker_status, users, observation_zone, parking_spot,"
-                  " spot_state_current, spot_state_interval, occupancy_sample, ground_truth_label"
+                  " spot_state_current, spot_state_interval, occupancy_sample, ground_truth_label, footprint_sample, zone_sample"
                   " RESTART IDENTITY CASCADE")
     yield r
     r.close()
@@ -243,3 +243,24 @@ def test_ground_truth_labels(repo):
     rows = repo.labels(today, today, "Europe/Kyiv")
     assert rows[0]["id"] == lid and rows[0]["number"] == "1" and rows[0]["evidence"][0]["p"] == 0.1
     assert repo.labels("2020-01-01", "2020-01-02", "Europe/Kyiv") == []
+
+
+def test_review_samples(repo):
+    from occupancy.scheme import spots
+    repo.sync_spots(spots())
+    s1 = repo.list_spots()[0]["id"]
+    a = repo.create_camera("A", "enc", True, 3, None)["id"]
+    b = repo.create_camera("B", "enc", True, 3, None)["id"]
+    repo.save_zones(a, 0, [{"spot_id": s1, "polygon": SQ, "weight": 1.0}])
+    repo.save_zones(b, 0, [{"spot_id": s1, "polygon": SQ, "weight": 1.0}])
+    za = repo.camera_zones(a)["zones"][0]["id"]
+    repo.record_review(a, [([za], 0.1, 0.2, 0.3, 0.3, 0.9), ([], 0.5, 0.5, 0.6, 0.6, 0.8)], [(za, 0.9, 1.0, 0.1), (99999, 0.5, 1, 0)])
+    d = repo.review_data(a, 7)
+    assert [f["zone_ids"] for f in d["footprints"]] == [[za], []] and d["footprints"][0]["box"][2] == pytest.approx(0.3)
+    assert d["samples"] == {za: [(pytest.approx(0.9), 1.0, pytest.approx(0.1))]}   # неіснуючу зону пропущено
+    assert d["moments"] == 1 and d["since"] and d["other_spots"] == {s1}
+    with repo.pool.connection() as c:
+        c.execute("UPDATE footprint_sample SET ts = now() - interval '40 days'")
+        c.execute("UPDATE zone_sample SET ts = now() - interval '40 days'")
+    repo.prune_review(30)
+    assert repo.review_data(a, 30)["footprints"] == [] and repo.review_data(a, 30)["samples"] == {}
