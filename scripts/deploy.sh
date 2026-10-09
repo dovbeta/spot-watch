@@ -52,6 +52,16 @@ fi
 
 # ---------- 2. стан сервера ----------
 say "Сервер $DEPLOY_HOST:~/$DEPLOY_DIR"
+# Один деплой за раз: два паралельні ділять ~/$DEPLOY_DIR.staging і топчуть одне одного (2026-10-09: тести одного
+# впали — «не знайдено тестів», а другий виклав на прод файли першого). mkdir атомарний — це і є блокування.
+if [ "$DRY" = 0 ]; then
+  LOCK="$DEPLOY_DIR.deploy.lock"
+  if ! remote "mkdir ~/$LOCK" 2>/dev/null; then
+    die "на сервері вже йде інший деплой ($(remote "cat ~/$LOCK/owner 2>/dev/null" | tr -d '\r')) — дочекайтесь; якщо він завис: ssh … rm -rf ~/$LOCK"
+  fi
+  printf '%s %s %s\n' "$(hostname)" "$(date -u +%Y-%m-%dT%H:%MZ)" "$SHORT" | remote "cat > ~/$LOCK/owner"
+  trap 'remote "rm -rf ~/$LOCK" >/dev/null 2>&1' EXIT
+fi
 EXISTS=$(remote "[ -e ~/$DEPLOY_DIR ] && echo yes || echo no" | tr -d '\r\n ')
 if [ "$INIT" = 1 ]; then
   [ "$EXISTS" = no ] || die "--init лише для чистого сервера, а ~/$DEPLOY_DIR уже існує"
