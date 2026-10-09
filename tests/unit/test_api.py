@@ -477,3 +477,22 @@ def test_zones_review(api):
     assert s["kind"] == "shift" and s["spot_id"] == 12 and len(s["action"]["polygon"]) == 4
     assert a.get("/api/cameras/1/review?days=90").status_code == 422
     assert a.get("/api/cameras/9/review").status_code == 404
+
+
+def test_spot_views_best_camera_first(api):
+    mod, r, client = api
+    a, v = client("admin"), client("view")
+    a.post("/api/cameras", json=CAM)
+    a.post("/api/cameras", json={**CAM, "name": "Друга"})
+    r.spot_zones = lambda sid: [{"zone_id": 1, "camera_id": 1, "camera_name": "Двір", "polygon": SQ, "weight": 1.0},
+                                {"zone_id": 2, "camera_id": 2, "camera_name": "Друга", "polygon": SQ, "weight": 1.0}]
+    real = r.occupancy_current
+    r.occupancy_current = lambda: [dict(s, evidence=[{"camera_id": 1, "p": 0.9, "omega": 0.3},
+                                                     {"camera_id": 2, "p": 0.95, "omega": 0.8}]) for s in real()]
+    mod.frames.save_latest(1, b"\xff\xd8a")
+    mod.frames.save_latest(2, b"\xff\xd8b")
+    assert v.get("/api/spots/1/views").status_code == 403          # мешканцям — без кадрів з камер
+    d = a.get("/api/spots/1/views").json()
+    assert [x["camera_id"] for x in d["views"]] == [2, 1] and d["views"][0]["polygon"] == SQ
+    assert d["views"][0]["frame_age_s"] is not None
+    assert a.get("/api/spots/999/views").status_code == 404

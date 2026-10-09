@@ -890,3 +890,22 @@ def zones_review(camera_id: int, days: float = Query(7, gt=0, le=30), _: dict = 
     spot_of = {z["id"]: z["spot_id"] for z in cz["zones"]}
     return {"days": days, "since": d["since"], "moments": d["moments"], "version": cz["version"],
             "zones": {str(spot_of[k]): v for k, v in r["zones"].items()}, "suggestions": r["suggestions"]}
+
+
+@app.get("/api/spots/{spot_id}/views")
+def spot_views(spot_id: int, _: dict = Depends(require("operator"))):
+    """Камери, що бачать місце, — найкраща першою (за поточною вагою спостереження ω: якість кадру × вага ракурсу
+    × свіжість). Для кожної — контур зони на кадрі; сам кадр — /api/cameras/{id}/frame.jpg (лише operator+)."""
+    cur = next((s for s in repo.occupancy_current() if s["id"] == spot_id), None)
+    if cur is None:
+        raise HTTPException(404, "Місця не знайдено")
+    ev = {e["camera_id"]: e for e in cur["evidence"]}
+    views = []
+    for z in repo.spot_zones(spot_id):
+        e = ev.get(z["camera_id"], {})
+        p = frames.latest_path(z["camera_id"])
+        age = round(time.time() - p.stat().st_mtime, 1) if p.exists() else None
+        views.append({"camera_id": z["camera_id"], "camera_name": z["camera_name"], "polygon": z["polygon"],
+                      "omega": e.get("omega", 0.0), "p": e.get("p"), "frame_age_s": age})
+    views.sort(key=lambda v: (v["frame_age_s"] is None, -v["omega"]))
+    return {"spot_id": spot_id, "number": cur["number"], "views": views}
