@@ -43,3 +43,10 @@ def test_spots_from_scheme():
     assert s[0] == {"code": "S1", "number": "1", "kind": "regular", "sort_order": 1}
     assert {x["code"] for x in s if x["kind"] == "disabled"} == {"K1-1", "K2-3", "K2-4", "K3-6"}
     assert [x["code"] for x in s if x["kind"] == "ev"] == ["K1-2"]
+
+
+
+def test_cameras_sorted_naturally():
+    from occupancy.store.repo import natural_key
+    names = ["P10", "В'їзд", "P2", "P6-2", "P1", "P13", "P6", "p3"]
+    assert sorted(names, key=natural_key) == ["P1", "P2", "p3", "P6", "P6-2", "P10", "P13", "В'їзд"]

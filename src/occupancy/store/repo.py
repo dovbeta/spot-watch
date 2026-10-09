@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from psycopg.rows import dict_row
@@ -18,6 +19,11 @@ _ISO = "to_char({col} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"+00:00\
 
 def iso(col: str) -> str:
     return _ISO.format(col=col)
+
+
+def natural_key(name: str) -> list:
+    """Ключ «природного» сортування: числа в назві — як числа (P2 < P10, P6 < P6-2 < P7)."""
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name.casefold())]
 
 
 CAMERAS_CHANGED = "cameras_changed"  # канал NOTIFY: API змінив камери → воркер перечитує конфіг
@@ -150,7 +156,7 @@ class Repo:
                  f" {iso('created_at')} AS created_at, {iso('updated_at')} AS updated_at")
 
     def list_cameras(self) -> list[dict]:
-        return self._q(f"SELECT {self._CAM_COLS} FROM camera ORDER BY name")
+        return sorted(self._q(f"SELECT {self._CAM_COLS} FROM camera"), key=lambda c: natural_key(c["name"]))
 
     def get_camera(self, camera_id: int) -> dict | None:
         return self._one(f"SELECT {self._CAM_COLS} FROM camera WHERE id=%s", (camera_id,))
