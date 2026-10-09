@@ -14,6 +14,7 @@ dependencies = [
   "cryptography",        # шифрування RTSP URL камер (Fernet)
   "onnxruntime>=1.18",   # детектор авто на CPU (YOLOX в ONNX)
   "openvino>=2024.4",    # детектор авто на відеокарті Intel (GPU)
+  "cairosvg",            # план двору в PNG для Telegram-бота (потребує libcairo2 — є в образі)
 ]
 
 [project.optional-dependencies]

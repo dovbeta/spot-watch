@@ -2,9 +2,10 @@
 # рахує детекцію авто на вбудованій відеокарті Intel. Без /dev/dri у контейнері детектор сам переходить на CPU.
 FROM ubuntu:24.04
 
-# ffmpeg — перевірка RTSP-адреси камери перед збереженням (POST /api/cameras/test)
+# ffmpeg — перевірка RTSP-адреси камери перед збереженням (POST /api/cameras/test);
+# libcairo2 і шрифт DejaVu — план двору в PNG для Telegram-бота (cairosvg; без шрифту не буде підписів місць)
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        python3 python3-venv libglib2.0-0 ffmpeg intel-opencl-icd ocl-icd-libopencl1 \
+        python3 python3-venv libglib2.0-0 ffmpeg intel-opencl-icd ocl-icd-libopencl1 libcairo2 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /venv
 ENV PATH=/venv/bin:$PATH

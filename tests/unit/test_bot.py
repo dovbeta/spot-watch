@@ -87,7 +87,7 @@ def test_free_message_buttons_only_free():
     text, kb = bot.free_message(FakeRepo().spots, True)
     assert "<b>2</b> з 4" in text and "дані є для 3" in text
     buttons = [x["callback_data"] for row in kb["inline_keyboard"] for x in row]
-    assert buttons == ["s:1", "s:3", "free"]
+    assert buttons == ["s:1", "s:3", "free", "plan"]
     assert kb["inline_keyboard"][0][1]["text"] == "⚡ К1-3"
     text, _ = bot.free_message(FakeRepo().spots, False)
     assert "не працює" in text
@@ -166,3 +166,37 @@ def test_multipart_encodes_markup_as_json():
     body, ctype = bot._multipart({"chat_id": 1, "reply_markup": {"a": "б"}}, {"photo": b"\xff\xd8x"})
     assert ctype.startswith("multipart/form-data; boundary=")
     assert '{"a": "б"}'.encode() in body and b"\xff\xd8x" in body and b'filename="photo.jpg"' in body
+
+
+def test_plan_svg_colors_spots_and_counts():
+    spots = [dict(spot(1, "1"), code="S1"), dict(spot(2, "2", "occupied"), code="S2"),
+             dict(spot(3, "К1-3", kind="ev"), code="K1-3", enabled=False)]
+    svg = bot.plan_svg(spots, True)
+    assert '<g id="S1" class="free">' in svg and '<g id="S2" class="busy">' in svg
+    assert '<g id="K1-3" class="">' in svg            # не відстежується — без стану
+    assert '<g id="S5" class="">' in svg              # немає в БД — без стану
+    assert ">1<tspan" in svg and "вільних з 2" in svg  # легенда: 1 вільне з 2 відстежуваних
+    assert '<g id="S1" class="unknown">' in bot.plan_svg(spots, False)  # воркер не працює — немає даних
+
+
+def test_plan_command_sends_png(b, monkeypatch):
+    monkeypatch.setattr(bot, "plan_png", lambda spots, alive: b"\x89PNGplan")
+    for text in ("/plan", bot.PLAN_BUTTON, "план"):
+        b.handle(msg(text))
+        method, params, files = b.tg.calls[-1]
+        assert method == "sendPhoto" and files["photo"] == b"\x89PNGplan" and "Вільно" in params["caption"]
+    b.handle({"update_id": 2, "callback_query": {"id": "q", "from": {"id": 100}, "data": "plan",
+                                                 "message": {"chat": {"id": 100}}}})
+    assert b.tg.calls[-1][0] == "sendPhoto"
+    body, _ = bot._multipart({}, {"photo": b"\x89PNGplan"})
+    assert b'filename="photo.png"' in body and b"image/png" in body
+
+
+def test_plan_png_renders():
+    try:
+        import cairosvg  # noqa: F401  (на Windows без libcairo — OSError, не ImportError)
+    except (ImportError, OSError):
+        pytest.skip("cairosvg / libcairo недоступні (є в образі)")
+    png = bot.plan_png([dict(spot(1, "1"), code="S1")], True)
+    img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    assert img.shape[:2] == (850 * bot.PLAN_SCALE, 520 * bot.PLAN_SCALE)

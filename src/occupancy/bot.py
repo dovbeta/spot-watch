@@ -3,6 +3,7 @@
 Бот читає ту саму БД і кеш кадрів (data_dir), що й портал, — нічого не пише. Кадр — останній знятий воркером
 (раз на кілька секунд), обрізаний навколо місця, з контуром його зони.
   /free (або кнопка «Вільні місця») — підсумок і кнопки вільних місць;
+  /plan (або кнопка «План двору») — план двору з поточним станом усіх місць (PNG зі схеми порталу);
   номер місця текстом («12», «К1-3», «місце 5») або кнопка — кадр місця і його стан.
 
 Доступ — лише Telegram-користувачам і групам зі списку TELEGRAM_ALLOWED (id через кому): кадри двору в порталі
@@ -27,7 +28,7 @@ from zoneinfo import ZoneInfo
 import cv2
 import numpy as np
 
-from occupancy import live
+from occupancy import live, scheme
 from occupancy.camera.frames import FrameStore
 from occupancy.config import load_config
 from occupancy.store.repo import Repo
@@ -35,6 +36,9 @@ from occupancy.store.repo import Repo
 log = logging.getLogger("occupancy.bot")
 
 FREE_BUTTON = "🅿️ Вільні місця"
+PLAN_BUTTON = "🗺 План двору"
+SCHEME_CLASS = {"free": "free", "occupied": "busy", "unknown": "unknown"}  # стан → клас місця на схемі
+PLAN_SCALE = 2        # схема 520×850 → PNG 1040×1700: підписи місць читаються на телефоні
 STATE_TEXT = {"free": "вільне ✅", "occupied": "зайняте 🚗", "unknown": "немає даних ❔",
               "disabled": "не відстежується"}
 KIND_ICON = {"disabled": "♿", "ev": "⚡"}
@@ -86,8 +90,9 @@ def _multipart(fields: dict, files: dict[str, bytes]) -> tuple[bytes, str]:
         v = json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v)
         out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     for k, data in files.items():
-        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{k}.jpg"\r\n'
-                   f'Content-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n")
+        ext, ctype = ("png", "image/png") if data.startswith(b"\x89PNG") else ("jpg", "image/jpeg")
+        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{k}.{ext}"\r\n'
+                   f'Content-Type: {ctype}\r\n\r\n'.encode() + data + b"\r\n")
     out.append(f"--{boundary}--\r\n".encode())
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
@@ -124,25 +129,39 @@ def _label(spot: dict) -> str:
     return f"{icon} {spot['number']}" if icon else spot["number"]
 
 
-def free_message(spots: list[dict], alive: bool) -> tuple[str, dict]:
-    """Підсумок двору і кнопки вільних місць."""
+def _summary(spots: list[dict], alive: bool) -> tuple[str, list[dict]]:
+    """Підсумок двору одним реченням і вільні місця."""
     st = {s["id"]: effective_state(s, alive) for s in spots}
     free = [s for s in spots if st[s["id"]] == "free"]
     tracked = sum(1 for v in st.values() if v != "disabled")
     known = sum(1 for v in st.values() if v in ("free", "occupied"))
     if not alive:
-        text = "⚠️ Система розпізнавання зараз не працює — актуальних даних немає."
-    elif not free:
-        text = f"Вільних місць зараз немає (дані є для {known} з {tracked})."
-    else:
-        text = f"Вільно <b>{len(free)}</b> з {tracked}"
-        if known < tracked:
-            text += f" (дані є для {known})"
-        text += ".\nОберіть місце, щоб побачити кадр з камери:"
+        return "⚠️ Система розпізнавання зараз не працює — актуальних даних немає.", free
+    if not free:
+        return f"Вільних місць зараз немає (дані є для {known} з {tracked}).", free
+    text = f"Вільно <b>{len(free)}</b> з {tracked}"
+    return (text + f" (дані є для {known})." if known < tracked else text + "."), free
+
+
+def free_message(spots: list[dict], alive: bool) -> tuple[str, dict]:
+    """Підсумок двору і кнопки вільних місць."""
+    text, free = _summary(spots, alive)
+    if free:
+        text += "\nОберіть місце, щоб побачити кадр з камери:"
     rows = [[{"text": _label(s), "callback_data": f"s:{s['id']}"} for s in free[i:i + BUTTONS_PER_ROW]]
             for i in range(0, len(free), BUTTONS_PER_ROW)]
-    rows.append([{"text": "🔄 Оновити", "callback_data": "free"}])
+    rows.append([{"text": "🔄 Оновити", "callback_data": "free"}, {"text": PLAN_BUTTON, "callback_data": "plan"}])
     return text, {"inline_keyboard": rows}
+
+
+def plan_svg(spots: list[dict], alive: bool) -> str:
+    """План двору (та сама схема, що в порталі) з поточним станом місць і легендою."""
+    return scheme.Scheme(states={s["code"]: SCHEME_CLASS.get(effective_state(s, alive), "") for s in spots}).build()
+
+
+def plan_png(spots: list[dict], alive: bool) -> bytes:
+    import cairosvg  # потребує системної libcairo (є в образі), тому не на рівні модуля
+    return cairosvg.svg2png(bytestring=plan_svg(spots, alive).encode(), scale=PLAN_SCALE)
 
 
 def _ago(seconds: float) -> str:
@@ -217,7 +236,8 @@ class Bot:
 
     # --- відповіді ---
     def _menu(self) -> dict:
-        return {"keyboard": [[{"text": FREE_BUTTON}]], "resize_keyboard": True, "is_persistent": True}
+        return {"keyboard": [[{"text": FREE_BUTTON}, {"text": PLAN_BUTTON}]], "resize_keyboard": True,
+                "is_persistent": True}
 
     def send_text(self, chat_id: int, text: str, markup: dict | None = None) -> None:
         params = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
@@ -228,6 +248,7 @@ class Bot:
     def send_help(self, chat_id: int) -> None:
         self.send_text(chat_id, "Я показую вільні паркомісця двору і кадр з камери обраного місця.\n\n"
                                 f"• «{FREE_BUTTON}» або /free — вільні місця;\n"
+                                f"• «{PLAN_BUTTON}» або /plan — план двору зі станом усіх місць;\n"
                                 "• номер місця (напр. <code>12</code> або <code>К1-3</code>) — кадр і стан місця.",
                        self._menu())
 
@@ -235,6 +256,16 @@ class Bot:
         alive, _ = live.worker_alive(self.repo)
         text, markup = free_message(self.repo.occupancy_current(), alive)
         self.send_text(chat_id, text, markup)
+
+    def send_plan(self, chat_id: int) -> None:
+        alive, _ = live.worker_alive(self.repo)
+        spots = self.repo.occupancy_current()
+        text, _free = _summary(spots, alive)
+        caption = f"{text}\nСтаном на {datetime.now(ZoneInfo(self.tz)):%H:%M}. Напишіть номер місця — надішлю кадр."
+        markup = {"inline_keyboard": [[{"text": "🔄 Оновити", "callback_data": "plan"},
+                                       {"text": FREE_BUTTON, "callback_data": "free"}]]}
+        self.tg.call("sendPhoto", {"chat_id": chat_id, "parse_mode": "HTML", "caption": caption,
+                                   "reply_markup": markup}, files={"photo": plan_png(spots, alive)}, timeout=60)
 
     def send_spot(self, chat_id: int, spot_id: int) -> None:
         v = live.spot_views(self.repo, self.frames, spot_id)
@@ -277,6 +308,8 @@ class Bot:
             data = q.get("data") or ""
             if data == "free":
                 self.send_free(chat["id"])
+            elif data == "plan":
+                self.send_plan(chat["id"])
             elif data.startswith("s:") and data[2:].isdigit():
                 self.send_spot(chat["id"], int(data[2:]))
             return
@@ -296,6 +329,8 @@ class Bot:
             self.send_help(chat["id"])
         elif cmd == "/free" or text == FREE_BUTTON or _norm(text) in ("вільні", "вільно", "free"):
             self.send_free(chat["id"])
+        elif cmd == "/plan" or text == PLAN_BUTTON or _norm(text) in ("план", "plan", "схема"):
+            self.send_plan(chat["id"])
         else:
             query = arg if cmd == "/spot" else text
             spot = find_spot(query, self.repo.list_spots())
@@ -310,6 +345,7 @@ class Bot:
             me = self.tg.call("getMe")
             log.info("bot @%s started, allowed ids: %s", me.get("username"), sorted(self.allowed) or "НІХТО")
             self.tg.call("setMyCommands", {"commands": [{"command": "free", "description": "Вільні місця"},
+                                                        {"command": "plan", "description": "План двору"},
                                                         {"command": "help", "description": "Як користуватися"}]})
         except TelegramError as e:
             log.error("Telegram: %s", e)

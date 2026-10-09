@@ -102,9 +102,12 @@ def spots() -> list[dict]:
 
 
 class Scheme:
-    def __init__(self, demo: bool = False, seed: int = 7):
+    def __init__(self, demo: bool = False, seed: int = 7, states: dict[str, str] | None = None):
+        """states — реальний стан місць {code: free / busy / unknown} (план для Telegram-бота); з ним, як і в demo,
+        місця розфарбовано і є легенда з підсумком."""
         self.out: list[str] = []
         self.demo = demo
+        self.states = states
         self.rng = random.Random(seed)
         self.stats = {'free': 0, 'busy': 0, 'unknown': 0}
 
@@ -116,6 +119,9 @@ class Scheme:
         status = ''
         if self.demo:
             status = self.rng.choices(['busy', 'free', 'unknown'], [6, 3, 1])[0]
+        elif self.states is not None:
+            status = self.states.get(sid, '')
+        if status in self.stats:
             self.stats[status] += 1
             title += STATUS_TITLES[status]
         self.add(f'<g id="{sid}" class="{status}"><rect class="spot {cls}" x="{x0}" y="{y0}" '
@@ -180,7 +186,7 @@ class Scheme:
         for y in (250, 450, 650):
             self.arrow((XL1 + XI_L) / 2, y, 180)
 
-        if self.demo:
+        if self.demo or self.states is not None:
             self.legend(612, 270)
         add('</svg>')
         return '\n'.join(self.out)
