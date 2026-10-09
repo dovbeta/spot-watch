@@ -71,11 +71,17 @@
   .weight { display:flex; align-items:center; gap:8px; }
   .weight input { flex:1; }
   .unsaved { color:var(--warn); font-weight:600; }
+  .camnav { gap:6px; flex-wrap:nowrap; }
+  .camnav .btn span { display:inline-block; max-width:12ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
 </style>
 </head>
 <body data-min-role="operator">
 <header>
   <h1><a id="back" href="/cameras" title="До камери">📷</a> <span id="title">Розмітка паркомісць</span></h1>
+  <span class="row camnav" id="camNav" hidden>
+    <a class="btn sm" id="prevCam" title="Розмітка попередньої камери (клавіша [)">‹ <span></span></a>
+    <a class="btn sm" id="nextCam" title="Розмітка наступної камери (клавіша ])"><span></span> ›</a>
+  </span>
 </header>
 
 <div class="wrap">
@@ -129,6 +135,7 @@
             4 кути всього ряду — спершу два кути з боку першого місця, потім два з боку останнього. Ряд поділиться на
             місця з урахуванням перспективи.</li>
           <li>Далекі дрібні та сильно закриті іншими авто місця краще не розмічати на цій камері — розмітьте їх на іншій.</li>
+          <li><kbd>[</kbd> / <kbd>]</kbd> — розмітка попередньої / наступної камери (незбережені зміни браузер не загубить мовчки).</li>
         </ul>
       </details>
     </div>
@@ -743,7 +750,26 @@ async function load() {
   refresh();
   systemBanner($('banner'));
   loadReview();
+  loadNav();
 }
+
+// Розмітка попередньої / наступної камери — у порядку списку камер, по колу. Незбережені зміни захищає
+// beforeunload (браузер перепитає).
+async function loadNav() {
+  let list;
+  try { list = await api('/api/cameras'); } catch { return; }
+  const i = list.findIndex(c => c.id === camId);
+  if (i < 0 || list.length < 2) return;
+  const link = (el, c) => { el.href = `/cameras/${c.id}/zones`; el.querySelector('span').textContent = c.name; };
+  link($('prevCam'), list[(i - 1 + list.length) % list.length]);
+  link($('nextCam'), list[(i + 1) % list.length]);
+  $('camNav').hidden = false;
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest?.('input, select, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey || $('camNav').hidden) return;
+  if (e.key === '[') location.href = $('prevCam').href;
+  else if (e.key === ']') location.href = $('nextCam').href;
+});
 
 // ---------- кнопки ----------
 $('source').onchange = () => { if ($('source').value === 'reference') setLive(false); loadImage(); };
