@@ -105,5 +105,16 @@ services:
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_ALLOWED=${TELEGRAM_ALLOWED:-}
 
+  push:                          # стан двору → Домовик (лише вихідні HTTPS-запити; без токена чекає)
+    image: spot-watch:latest
+    command: ["python", "-m", "occupancy.push"]
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      - DATABASE_URL=postgresql://occupancy:${POSTGRES_PASSWORD}@postgres:5432/occupancy
+      - DOMOVYK_URL=${DOMOVYK_URL:-https://domovyk.co.ua}
+      - DOMOVYK_YARD_TOKEN=${DOMOVYK_YARD_TOKEN:-}
+
 volumes:
   pg-data:

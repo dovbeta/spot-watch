@@ -607,6 +607,7 @@ spot-watch/
 │   ├── stats/                  # агрегати, sampler
 │   ├── api/                    # FastAPI, SSE, auth
 │   ├── bot.py                  # Telegram-бот: вільні місця і кадр місця (лише читає БД і кадри)
+│   ├── push.py                 # стан двору → Домовик (вихідні HTTPS-запити; docs/yard-parking.md Домовика)
 │   └── worker.py               # головний цикл
 │   └── api/static/             # сторінки порталу (HTML + JS)
 ├── eval/                       # replay записаних кадрів → метрики точності
