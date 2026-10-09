@@ -235,3 +235,16 @@ def test_review_sample_is_recorded_not_on_every_detection(tmp_path, monkeypatch)
     loop.tick()
     fps = rec[-1][1]
     assert len(rec) == 2 and fps[0][0] == [1] and fps[0][4] == pytest.approx(70 / 72)   # низ footprint = низ рамки
+
+
+def test_reference_reset_works_for_displaced_camera_but_not_for_bad_frame(tmp_path):
+    loop, _ = make(tmp_path)
+    img = np.zeros((72, 128, 3), np.uint8)
+    loop.frames.save_reference(3, b"old")
+    loop._reference_reset = True
+    loop._check_reference(0, img, b"bad", "degraded")          # чорний/завислий кадр — не еталон
+    assert loop.frames.reference_path(3).read_bytes() == b"old" and loop._reference_reset
+    loop.health.shift_streak = 5
+    loop._check_reference(0, img, b"new", "displaced")         # камеру переналаштували — новий еталон
+    assert loop.frames.reference_path(3).read_bytes() == b"new"
+    assert not loop._reference_reset and loop.health.shift_streak == 0

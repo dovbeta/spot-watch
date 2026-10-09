@@ -217,8 +217,10 @@ class CameraLoop(threading.Thread):
     def _check_reference(self, now: float, img: np.ndarray, jpeg: bytes, status: str) -> None:
         path = self.frames.reference_path(self.cam_id)
         if self._reference_reset or not path.exists():
-            if status != "online":
-                return  # чорний/завислий кадр еталоном не робимо
+            # чорний/завислий кадр еталоном не робимо; «зрушено» — не про якість кадру, а про розбіжність зі старим
+            # еталоном: саме тоді адмін і перезнімає еталон (камеру переналаштували навмисно)
+            if status not in ("online", "displaced"):
+                return
             self.frames.save_reference(self.cam_id, jpeg)
             self.repo.reference_done(self.cam_id)
             self._reference, self._reference_reset = img, False
