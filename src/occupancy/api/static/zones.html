@@ -88,8 +88,8 @@
       <div class="row tools">
         <label class="row hint">Кадр:
           <select id="source">
-            <option value="reference">еталонний</option>
             <option value="latest">поточний</option>
+            <option value="reference">еталонний</option>
           </select>
         </label>
         <label class="row hint" title="Що бачить детектор: рамки авто і ймовірність зайнятості кожної зони (оновлюється разом з кадром)">
@@ -731,7 +731,6 @@ async function load() {
   $('title').textContent = `Розмітка — ${cam.name}`;
   document.title = `Розмітка — ${cam.name}`;
   $('back').href = `/cameras/${camId}`;
-  if (!cam.has_reference) $('source').value = 'latest';
   const warn = cam.status === 'displaced'
     ? 'Камеру зрушено відносно еталона: розмітка може не збігатися з кадром. Якщо зміна навмисна — оновіть еталон на сторінці камери і перевірте зони.'
     : !cam.enabled ? 'Камера вимкнена.' : '';
