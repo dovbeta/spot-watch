@@ -1,4 +1,4 @@
-# Spot Watch: go2rtc + PostgreSQL (+ щоденний бекап) + worker + api.
+# Spot Watch: go2rtc + PostgreSQL (+ щоденний бекап) + worker + api + Telegram-бот.
 # Ім'я проєкту фіксоване: від нього залежать імена контейнерів і томів (spot_watch_pg-data), а не від теки.
 name: spot_watch
 # Розробка без камери:  docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
@@ -90,6 +90,20 @@ services:
       - GO2RTC_URL=http://go2rtc:1984
       - SECRET_KEY=${SECRET_KEY}
       - AUTH_COOKIE_SECURE=${AUTH_COOKIE_SECURE:-0}
+
+  # Telegram-бот: вільні місця і кадр місця. Без TELEGRAM_BOT_TOKEN у .env контейнер просто чекає.
+  bot:
+    image: spot-watch:latest
+    command: ["python", "-m", "occupancy.bot"]
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    volumes:
+      - ./data:/data:ro          # кадри пише воркер, бот лише читає
+    environment:
+      - DATABASE_URL=postgresql://occupancy:${POSTGRES_PASSWORD}@postgres:5432/occupancy
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_ALLOWED=${TELEGRAM_ALLOWED:-}
 
 volumes:
   pg-data:

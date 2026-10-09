@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field
 
-from occupancy import __version__, auth, scheme
+from occupancy import __version__, auth, live, scheme
 from occupancy.camera.frames import FrameStore
 from occupancy.camera.go2rtc import Go2rtc, Go2rtcError, stream_name
 from occupancy.camera.health import REASON_TEXT
@@ -44,7 +44,6 @@ box = SecretBox()
 go2rtc = Go2rtc(cfg["go2rtc_url"])
 frames = FrameStore(cfg["data_dir"])
 STATIC = Path(__file__).parent / "static"
-WORKER_STALE_S = 30  # пульс воркера старший — статуси камер у БД вважаються застарілими
 repo.sync_spots(scheme.spots())  # перелік місць — зі схеми двору
 SCHEME_SVG = scheme.Scheme().build()
 
@@ -289,8 +288,7 @@ def favicon():
 
 # ---------- система ----------
 def _worker_alive() -> tuple[bool, list[dict]]:
-    ws = repo.workers()
-    return any(w["age_s"] is not None and w["age_s"] < WORKER_STALE_S for w in ws), ws
+    return live.worker_alive(repo)
 
 
 @app.get("/health", include_in_schema=False)
@@ -559,9 +557,6 @@ def save_zones(camera_id: int, body: ZonesIn, _: dict = Depends(require("admin")
 
 
 # ---------- стан місць ----------
-STATE_STALE_S = 30  # стан місць, який воркер не оновлював довше, не гарантує нічого
-
-
 @app.get("/api/occupancy/current")
 def occupancy_current(user: dict = Depends(require("viewer"))):
     """Усі місця з поточним станом і підсумок. Мешканцю (viewer) — без доказів з камер."""
@@ -570,7 +565,7 @@ def occupancy_current(user: dict = Depends(require("viewer"))):
     with_evidence = auth.role_at_least(user["role"], "operator")
     spots = []
     for r in rows:
-        stale = not alive or r["age_s"] is None or r["age_s"] > STATE_STALE_S
+        stale = not alive or r["age_s"] is None or r["age_s"] > live.STATE_STALE_S
         s = {k: r[k] for k in ("id", "code", "number", "kind", "enabled", "state", "since", "p_occupied",
                                "confidence", "coverage", "conflict", "updated_at")}
         s["stale"] = stale
@@ -894,18 +889,9 @@ def zones_review(camera_id: int, days: float = Query(7, gt=0, le=30), _: dict = 
 
 @app.get("/api/spots/{spot_id}/views")
 def spot_views(spot_id: int, _: dict = Depends(require("operator"))):
-    """Камери, що бачать місце, — найкраща першою (за поточною вагою спостереження ω: якість кадру × вага ракурсу
-    × свіжість). Для кожної — контур зони на кадрі; сам кадр — /api/cameras/{id}/frame.jpg (лише operator+)."""
-    cur = next((s for s in repo.occupancy_current() if s["id"] == spot_id), None)
-    if cur is None:
+    """Камери, що бачать місце, — найкраща першою (див. live.spot_views). Для кожної — контур зони на кадрі;
+    сам кадр — /api/cameras/{id}/frame.jpg (лише operator+)."""
+    v = live.spot_views(repo, frames, spot_id)
+    if v is None:
         raise HTTPException(404, "Місця не знайдено")
-    ev = {e["camera_id"]: e for e in cur["evidence"]}
-    views = []
-    for z in repo.spot_zones(spot_id):
-        e = ev.get(z["camera_id"], {})
-        p = frames.latest_path(z["camera_id"])
-        age = round(time.time() - p.stat().st_mtime, 1) if p.exists() else None
-        views.append({"camera_id": z["camera_id"], "camera_name": z["camera_name"], "polygon": z["polygon"],
-                      "omega": e.get("omega", 0.0), "p": e.get("p"), "frame_age_s": age})
-    views.sort(key=lambda v: (v["frame_age_s"] is None, -v["omega"]))
-    return {"spot_id": spot_id, "number": cur["number"], "views": views}
+    return {"spot_id": spot_id, "number": v["spot"]["number"], "views": v["views"]}

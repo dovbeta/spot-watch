@@ -594,7 +594,7 @@ flowchart LR
 ```
 spot-watch/
 ├── ARCHITECTURE.md
-├── docker-compose.yml          # go2rtc, postgres, pg-backup, worker, api
+├── docker-compose.yml          # go2rtc, postgres, pg-backup, worker, api, bot
 ├── configs/occupancy.yaml      # пороги, інтервали, модель
 ├── migrations/                 # SQL-міграції (як у parking_camera)
 ├── models/                     # ONNX/OpenVINO ваги (не в git)
@@ -606,6 +606,7 @@ spot-watch/
 │   ├── store/                  # репозиторії PostgreSQL, NOTIFY
 │   ├── stats/                  # агрегати, sampler
 │   ├── api/                    # FastAPI, SSE, auth
+│   ├── bot.py                  # Telegram-бот: вільні місця і кадр місця (лише читає БД і кадри)
 │   └── worker.py               # головний цикл
 │   └── api/static/             # сторінки порталу (HTML + JS)
 ├── eval/                       # replay записаних кадрів → метрики точності
