@@ -26,11 +26,17 @@
   .ref figure { margin:0; }
   .ref figcaption { font-size:11.5px; color:var(--muted); margin-top:3px; }
   h1 .st { margin-left:8px; vertical-align:middle; }
+  .camnav { gap:6px; flex-wrap:nowrap; }
+  .camnav .btn span { display:inline-block; max-width:12ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
 </style>
 </head>
 <body data-min-role="operator">
 <header>
   <h1><a href="/cameras" title="До списку камер">📷</a> <span id="title">Камера</span></h1>
+  <span class="row camnav" id="camNav" hidden>
+    <a class="btn sm" id="prevCam" title="Попередня камера (клавіша [)">‹ <span></span></a>
+    <a class="btn sm" id="nextCam" title="Наступна камера (клавіша ])"><span></span> ›</a>
+  </span>
 </header>
 
 <div class="wrap">
@@ -203,6 +209,23 @@ async function loadEvents() {
   if (!d.events.length) $('events').innerHTML = '<li class="hint">Змін статусу за добу не було</li>';
 }
 
+// Попередня / наступна камера — у тому самому порядку, що й у списку камер (P1, P2 … P10), по колу
+async function loadNav() {
+  let list;
+  try { list = await api('/api/cameras'); } catch { return; }
+  const i = list.findIndex(c => c.id === camId);
+  if (i < 0 || list.length < 2) return;
+  const link = (el, c) => { el.href = `/cameras/${c.id}`; el.querySelector('span').textContent = c.name; };
+  link($('prevCam'), list[(i - 1 + list.length) % list.length]);
+  link($('nextCam'), list[(i + 1) % list.length]);
+  $('camNav').hidden = false;
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest?.('input, select, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey || $('camNav').hidden) return;
+  if (e.key === '[') location.href = $('prevCam').href;
+  else if (e.key === ']') location.href = $('nextCam').href;
+});
+
 async function load(first) {
   try {
     cam = await api(`/api/cameras/${camId}`);
@@ -212,7 +235,7 @@ async function load(first) {
     return;
   }
   renderInfo();
-  if (first) { loadFrame(); scheduleFrames(); }
+  if (first) { loadFrame(); scheduleFrames(); loadNav(); }
   if (cam.has_reference) showImage($('refFrame'), `/api/cameras/${camId}/reference.jpg?t=${cam.reference_at}`);
   loadEvents().catch(() => {});
   systemBanner($('banner'));
